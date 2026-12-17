@@ -6090,19 +6090,23 @@ mod tests {
         let mut s = lib.open();
         let id = s.list().into_iter().find(|e| e.title == "Tables").unwrap().id;
         let widths = |d: &Document| { let mut out = vec![]; fn walk(b: &[crate::model::Block], out: &mut Vec<Vec<f32>>) { for b in b { if let crate::model::BlockKind::Table(t) = &b.kind { out.push(t.col_widths.clone()); } walk(&b.children, out); } } walk(&d.blocks, &mut out); out };
+        let auto_fits = |d: &Document| { let mut out = vec![]; fn walk(b: &[crate::model::Block], out: &mut Vec<bool>) { for b in b { if let crate::model::BlockKind::Table(t) = &b.kind { out.push(t.auto_fit); } walk(&b.children, out); } } walk(&d.blocks, &mut out); out };
         let mut d = s.load_for_edit(&id, false).unwrap();
         let own = widths(&d);
+        assert_eq!(auto_fits(&d), vec![true, true]);
         // Untouched: nothing kept.
         s.save(&id, &d).unwrap();
         assert!(s.list().into_iter().find(|e| e.id == id).unwrap().meta.table_widths.is_empty());
         let crate::model::BlockKind::Table(t) = &mut d.blocks.iter_mut().find(|b| matches!(b.kind, crate::model::BlockKind::Quote)).unwrap().children[0].kind else { panic!() };
         t.col_widths = vec![300., 90., 140.];
+        t.auto_fit = false;
         s.save(&id, &d).unwrap();
         assert_eq!(crate::vfs::read_to_string(lib.0.join("Tables.md")).unwrap(), text, "the file is as it was");
         drop(s);
         let s = lib.open();
         let d = s.load_for_edit(&id, false).unwrap();
         assert_eq!(widths(&d), vec![own[0].clone(), vec![300., 90., 140.]]);
+        assert_eq!(auto_fits(&d), vec![true, false]);
         // Another editor adds a column: that table's widths are its text's again.
         drop(s);
         crate::vfs::write(lib.0.join("Tables.md"), text.replace("| x | y | z |\n> | - | - | - |\n> | 1 | 2 | 3 |", "| x | y | z | w |\n> | - | - | - | - |\n> | 1 | 2 | 3 | 4 |")).unwrap();
@@ -6110,6 +6114,7 @@ mod tests {
         let d = s.load_for_edit(&id, false).unwrap();
         assert_eq!(widths(&d)[1].len(), 4);
         assert_ne!(widths(&d)[1][0], 300.);
+        assert_eq!(auto_fits(&d), vec![true, true]);
     }
 
     /// #531: a heading, a list item and a code block folded in a library Markdown file are folded

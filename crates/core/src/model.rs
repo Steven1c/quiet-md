@@ -454,6 +454,8 @@ pub struct Table {
     /// Columns set not to wrap (自动换行 off): their text keeps to one line, cut with an ellipsis.
     /// Empty when every column wraps, else one per column (`repair` keeps it so).
     pub nowrap: Vec<bool>,
+    /// Proportional auto-fit for external Markdown pipe tables not yet sized by the user.
+    pub auto_fit: bool,
 }
 
 impl Table {
@@ -489,15 +491,35 @@ impl Table {
 
     /// The widths the table is drawn with in a text column `avail` wide: a fitting table's columns
     /// share it equally in whole points (the last one takes what is left), never narrower than
-    /// `DEFAULT_WIDTH`, where they scroll as before; any other table's are its own.
+    /// `DEFAULT_WIDTH`; an `auto_fit` Markdown table scales proportionally while narrower than `avail`;
+    /// any other table keeps its own widths (scrolling horizontally when wider than `avail`).
     pub fn widths_in(&self, avail: f32) -> Vec<f32> {
         let n = self.col_widths.len();
-        if !self.fits() || avail.floor() <= n as f32 * Self::DEFAULT_WIDTH {
+        if n == 0 || !avail.is_finite() || avail <= 0. {
             return self.col_widths.clone();
         }
-        let each = (avail / n as f32).floor();
-        let mut w = vec![each; n];
-        w[n - 1] = avail.floor() - each * (n - 1) as f32;
+        if self.fits() {
+            if avail.floor() <= n as f32 * Self::DEFAULT_WIDTH {
+                return self.col_widths.clone();
+            }
+            let each = (avail / n as f32).floor();
+            let mut w = vec![each; n];
+            w[n - 1] = avail.floor() - each * (n - 1) as f32;
+            return w;
+        }
+        if !self.auto_fit {
+            return self.col_widths.clone();
+        }
+        let target = avail.floor();
+        let base: Vec<f32> = self.col_widths.iter().map(|c| c.max(Self::MIN_WIDTH)).collect();
+        let sum: f32 = base.iter().sum();
+        if sum <= 0. || target <= sum {
+            return self.col_widths.clone();
+        }
+        let scale = target / sum;
+        let mut w: Vec<f32> = base.iter().map(|c| (c * scale).floor()).collect();
+        let used: f32 = w[..n - 1].iter().sum();
+        w[n - 1] = target - used;
         w
     }
 
@@ -1351,6 +1373,37 @@ mod tests {
         assert_eq!(t.widths_in(700.), vec![100., 160., 100.], "a sized table keeps its widths");
     }
 
+    #[test]
+    fn auto_fit_tables_scale_proportionally_and_scroll_when_wide() {
+        let mut t = grid(2, 3);
+        t.col_widths = vec![50., 50., 100.];
+        t.auto_fit = true;
+        assert_eq!(t.widths_in(800.), vec![200., 200., 400.]);
+        assert_eq!(t.widths_in(180.), vec![50., 50., 100.], "narrower than sum: scroll");
+        assert_eq!(t.widths_in(0.), vec![50., 50., 100.]);
+        assert_eq!(t.widths_in(-10.), vec![50., 50., 100.]);
+        assert_eq!(t.widths_in(f32::NAN), vec![50., 50., 100.]);
+
+        // Realistic Standard (820.0) and Wide (1020.0) widths with rounding remainder.
+        t.col_widths = vec![50., 50., 96.];
+        for avail in [820., 1020.] {
+            let w = t.widths_in(avail);
+            assert_eq!(w.iter().sum::<f32>(), avail);
+            assert!(w.iter().all(|&x| x >= Table::MIN_WIDTH), "{w:?}");
+        }
+
+        // Sub-MIN_WIDTH guard: clamping base before scaling keeps total == target and cols >= MIN_WIDTH.
+        t.col_widths = vec![10., 10., 180.];
+        let guarded = t.widths_in(300.);
+        assert_eq!(guarded.iter().sum::<f32>(), 300.);
+        assert!(guarded.iter().all(|&x| x >= Table::MIN_WIDTH), "{guarded:?}");
+
+        // auto_fit == false keeps explicit widths even when narrower than avail.
+        t.auto_fit = false;
+        t.col_widths = vec![50., 50., 100.];
+        assert_eq!(t.widths_in(800.), vec![50., 50., 100.]);
+    }
+
     /// 自动换行 follows its column through inserts, deletes and moves, and an all-wrapping table keeps none.
     #[test]
     fn nowrap_follows_its_column() {
@@ -1374,7 +1427,7 @@ mod tests {
         let rows = (0..nr)
             .map(|r| (0..nc).map(|c| TableCell { blocks: vec![Block::text(&format!("{r}{c}"))], ..TableCell::empty() }).collect())
             .collect();
-        Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows, nowrap: vec![] }
+        Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows, nowrap: vec![], auto_fit: false }
     }
 
     fn text(t: &Table, r: usize, c: usize) -> String {

@@ -667,7 +667,7 @@ pub fn table_widths(blocks: &[Block]) -> Vec<Vec<f32>> {
         for b in blocks {
             if let BlockKind::Table(t) = &b.kind {
                 let own = crate::paste::pipe_table_widths(&t.rows, t.col_widths.len());
-                out.push(if t.col_widths == own { vec![] } else { t.col_widths.clone() });
+                out.push(if t.auto_fit || t.col_widths == own { vec![] } else { t.col_widths.clone() });
             }
             walk(&b.children, out);
         }
@@ -686,6 +686,7 @@ pub fn apply_table_widths(blocks: &mut [Block], widths: &[Vec<f32>]) {
             if let BlockKind::Table(t) = &mut b.kind {
                 if let Some(w) = widths.get(*n).filter(|w| !w.is_empty() && w.len() == t.col_widths.len() && w.iter().all(|x| x.is_finite() && *x > 0.)) {
                     t.col_widths = w.iter().map(|x| x.max(Table::MIN_WIDTH)).collect();
+                    t.auto_fit = false;
                 }
                 *n += 1;
             }
@@ -1437,10 +1438,23 @@ fn walk_names(vault: &Path, hidden: bool) -> Names {
 /// title of its own), the body every line after the front matter. `base`:
 /// the folder of a file outside the library, which relative images resolve
 /// against.
+fn enable_table_auto_fit(blocks: &mut [Block]) {
+    for b in blocks {
+        if let BlockKind::Table(t) = &mut b.kind {
+            t.auto_fit = true;
+            for c in t.rows.iter_mut().flatten() {
+                enable_table_auto_fit(&mut c.blocks);
+            }
+        }
+        enable_table_auto_fit(&mut b.children);
+    }
+}
+
 pub fn parse_file(text: &str, title: &str, base: Option<&Path>) -> Document {
     let text = text.trim_start_matches('\u{feff}');
     let (front, body) = front_matter(text);
     let mut blocks = crate::paste::markdown_to_blocks(body, crate::paste::Off { file: true, alt: true, ..Default::default() });
+    enable_table_auto_fit(&mut blocks);
     if let Some(dir) = base {
         resolve_images(&mut blocks, dir);
     }
@@ -2493,7 +2507,7 @@ mod tests {
         let mut text = RichText::plain("before ");
         text.push("\u{fffc}", Marks { inline: Some(crate::docxml::to_inline(InlineKind::File(file))), ..Default::default() });
         text.push(" after", Marks::default());
-        let mut table = Table { col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![] };
+        let mut table = Table { col_widths: vec![], header_rows: 0, header_col: false, caption: None, rows: vec![vec![TableCell::empty()]], nowrap: vec![], auto_fit: false };
         table.rows[0][0].blocks = vec![Block::new(BlockKind::Text, text.clone())];
         let doc = Document { blocks: vec![Block::new(BlockKind::Text, text), Block::new(BlockKind::Table(table), RichText::default())], ..Default::default() };
         let out = export(&doc, &Options { assets: Some("out.assets"), library_dir: Some(&root), ..Default::default() });
@@ -3681,7 +3695,7 @@ mod tests {
     #[test]
     fn exports_tables() {
         let cell = |s: &str| TableCell { blocks: vec![Block::text(s)], ..TableCell::empty() };
-        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("a"), cell("b|c")], vec![cell("1")]], nowrap: vec![] };
+        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("a"), cell("b|c")], vec![cell("1")]], nowrap: vec![], auto_fit: false };
         assert_eq!(table(&t, false, &mut |_| None), "| a | b\\|c |\n| --- | --- |\n| 1 |  |");
         // 表注写在表格上一行,与表格隔一个空行;公式仍是 $…$ 源码。
         let mut captioned = t.clone();
@@ -3702,7 +3716,7 @@ mod tests {
             b.align = align;
             TableCell { blocks: vec![b], ..TableCell::empty() }
         };
-        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("h", Align::Left)], vec![cell("1", Align::Justify)]], nowrap: vec![] };
+        let t = Table { col_widths: vec![], header_rows: 1, header_col: false, caption: None, rows: vec![vec![cell("h", Align::Left)], vec![cell("1", Align::Justify)]], nowrap: vec![], auto_fit: false };
         let doc = Document { title: RichText::plain("t"), blocks: vec![Block::new(BlockKind::Table(t), RichText::default())], ..Default::default() };
         assert_eq!(write_file(&doc, "", None).trim_end(), "| h |\n| --- |\n| 1 |");
         assert!(losses(&doc).contains(&Loss::Align), "{:?}", losses(&doc));
@@ -4240,5 +4254,33 @@ mod html_blocks {
         // Obsidian's `|300` width, kept as the file wrote it.
         let md = "- ![a|300](c.png)\n";
         assert_eq!(write_file_with(&parse_file(md, "t", None), "", &Options { original: Some(md), ..Default::default() }).text, md);
+    }
+
+    #[test]
+    fn parsed_markdown_tables_auto_fit_until_explicit_widths_applied() {
+        let src = "| $i$ | $x_i$ | $\\ln(x_i)$ |\n| :---: | :---: | :---: |\n| 0 | 1.1 | 0.0953 |\n\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n";
+        let mut doc = parse_file(src, "t", None);
+        let BlockKind::Table(top) = &doc.blocks[0].kind else { panic!() };
+        let BlockKind::Table(nested) = &doc.blocks[1].children[0].kind else { panic!() };
+        assert!(top.auto_fit && nested.auto_fit);
+        assert_eq!(top.widths_in(820.).iter().sum::<f32>(), 820.);
+        assert_eq!(top.widths_in(1020.).iter().sum::<f32>(), 1020.);
+        assert!(table_widths(&doc.blocks).is_empty());
+
+        // Inserting a column while still auto_fit keeps metadata empty.
+        if let BlockKind::Table(t) = &mut doc.blocks[0].kind {
+            t.insert_col(1);
+            assert!(t.auto_fit);
+        }
+        assert!(table_widths(&doc.blocks).is_empty());
+
+        // Applying non-empty custom widths disables auto_fit only for that table; empty keeps it.
+        let mut doc2 = parse_file(src, "t", None);
+        apply_table_widths(&mut doc2.blocks, &[vec![], vec![220., 220.]]);
+        let BlockKind::Table(t0) = &doc2.blocks[0].kind else { panic!() };
+        let BlockKind::Table(t1) = &doc2.blocks[1].children[0].kind else { panic!() };
+        assert!(t0.auto_fit);
+        assert!(!t1.auto_fit);
+        assert_eq!(t1.widths_in(1020.), vec![220., 220.]);
     }
 }

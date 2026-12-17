@@ -138,7 +138,7 @@ pub(super) fn hash_block(b: &Block, orders: &rustc_hash::FxHashMap<BlockId, Stri
         BlockKind::DataTable(t) => (&t.src, t.height.to_bits()).hash(h),
         BlockKind::Table(t) => {
             t.col_widths.iter().for_each(|w| w.to_bits().hash(h));
-            (t.header_rows, t.header_col, t.caption.as_ref().map(String::len), &t.nowrap).hash(h);
+            (t.auto_fit, t.header_rows, t.header_col, t.caption.as_ref().map(String::len), &t.nowrap).hash(h);
             for row in &t.rows {
                 for cell in row {
                     (cell.colspan, cell.rowspan, &cell.bg, &cell.valign).hash(h);

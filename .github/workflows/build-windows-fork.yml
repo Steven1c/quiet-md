@@ -1,0 +1,64 @@
+name: Windows Fork Build
+
+on:
+  push:
+    branches: [feat/md-table-autofit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-fork-build:
+    name: Windows x64 fork build
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      - name: Install clippy
+        run: rustup component add clippy
+
+      - name: Check, test, and package Windows build
+        shell: pwsh
+        env:
+          QUIET_CLOUD_HOME: ${{ github.workspace }}\target\test-cloud-home
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio C++ tools were not found' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+
+          & cargo check --workspace --all-targets --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace check failed' }
+
+          & cargo clippy --workspace --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace clippy failed' }
+
+          & cargo test --locked -p fdl_core
+          if ($LASTEXITCODE -ne 0) { throw 'fdl_core tests failed' }
+
+          & scripts/package-windows.ps1 -Iscc "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+
+      - name: Upload Windows fork package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64-fork-package
+          path: |
+            dist/windows/unsigned/quiet-md-*-windows-x64-portable.zip
+            dist/windows/unsigned/quiet-md-*-windows-x64-portable.zip.sha256
+            dist/windows/unsigned/quiet-md-*-windows-x64-setup.exe
+            dist/windows/unsigned/quiet-md-*-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 14

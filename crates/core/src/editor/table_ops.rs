@@ -390,7 +390,10 @@ impl Core {
             return false;
         }
         widths[col] = w;
-        self.edit_table(table, |t| t.col_widths = widths)
+        self.edit_table(table, |t| {
+            t.col_widths = widths;
+            t.auto_fit = false;
+        })
     }
 
     /// 自动换行 off (`nowrap`) or on for columns `cols`; false when nothing changed.
@@ -400,11 +403,16 @@ impl Core {
         self.edit_table(table, |t| t.set_nowrap(cols, nowrap))
     }
 
-    /// 均分列宽: every column gets the average width.
+    /// 均分列宽: every column gets the average width (or `DEFAULT_WIDTH` for `auto_fit` so it stays equal-full).
     pub fn table_distribute(&mut self, table: BlockId) {
         self.edit_table(table, |t| {
-            let avg = t.col_widths.iter().sum::<f32>() / t.col_widths.len().max(1) as f32;
-            t.col_widths.iter_mut().for_each(|w| *w = avg.round());
+            if t.auto_fit || t.fits() {
+                t.col_widths.fill(Table::DEFAULT_WIDTH);
+                t.auto_fit = false;
+            } else {
+                let avg = t.col_widths.iter().sum::<f32>() / t.col_widths.len().max(1) as f32;
+                t.col_widths.iter_mut().for_each(|w| *w = avg.round());
+            }
         });
     }
 
@@ -524,6 +532,7 @@ impl Core {
             caption: None,
             rows: t.rows[r.top..=r.bottom].iter().map(|row| row[r.left..=r.right].to_vec()).collect(),
             nowrap: (r.left..=r.right).map(|c| t.nowrap(c)).collect(),
+            auto_fit: false,
         };
         sub.repair();
         vec![Block::new(BlockKind::Table(sub), RichText::default()).fresh_ids()]
@@ -546,6 +555,7 @@ mod tests {
                 .map(|r| (0..nc).map(|c| TableCell { blocks: vec![Block::text(&format!("{r}{c}"))], ..TableCell::empty() }).collect())
                 .collect(),
             nowrap: vec![],
+            auto_fit: false,
         };
         let b = Block::new(BlockKind::Table(t), RichText::default());
         let id = b.id;
@@ -719,6 +729,34 @@ mod tests {
         assert!(!t.fits());
         assert!(c.undo());
         assert!(c.table(id).unwrap().fits());
+    }
+
+    #[test]
+    fn resizing_or_distributing_auto_fit_table_locks_it_and_is_undoable() {
+        let doc = crate::markdown::parse_file("| a | b | c |\n| - | - | - |\n| 1 | 2 | 3 |\n", "t", None);
+        let id = doc.blocks[0].id;
+        let mut c = Core::new(doc);
+        assert!(c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().widths_in(820.).iter().sum::<f32>(), 820.);
+
+        // Dragging a column locks auto_fit off and saves custom widths; undo restores auto_fit.
+        assert!(c.table_set_width(id, 1, 300., 820.));
+        let t = c.table(id).unwrap();
+        assert!(!t.auto_fit);
+        assert_eq!(t.col_widths[1], 300.);
+        assert!(!crate::markdown::table_widths(&c.doc.blocks).is_empty());
+        assert!(c.undo());
+        assert!(c.table(id).unwrap().auto_fit);
+        assert!(crate::markdown::table_widths(&c.doc.blocks).is_empty());
+
+        // Distributing columns on an auto_fit table resets to DEFAULT_WIDTH (`fits()`) and disables auto_fit.
+        c.table_distribute(id);
+        let t = c.table(id).unwrap();
+        assert!(!t.auto_fit);
+        assert!(t.fits());
+        assert_eq!(t.col_widths, vec![Table::DEFAULT_WIDTH; 3]);
+        assert!(c.undo());
+        assert!(c.table(id).unwrap().auto_fit);
     }
 
     #[test]
