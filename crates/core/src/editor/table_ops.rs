@@ -790,11 +790,10 @@ mod tests {
 
     #[test]
     fn non_markdown_table_reset_auto_fit_restores_default_widths() {
-        let mut t = Table::empty(2, 2);
-        t.col_widths = vec![140., 220.];
-        let mut c = core_with(t);
+        let (mut c, id) = core_with(2, 2);
         assert!(!c.markdown);
-        let id = c.block_ids()[0];
+        assert!(c.table_set_width(id, 0, 140., 700.));
+        assert!(!c.table(id).unwrap().fits());
         assert!(c.table_reset_auto_fit(id));
         let t = c.table(id).unwrap();
         assert!(!t.auto_fit);
@@ -802,7 +801,7 @@ mod tests {
         assert_eq!(t.col_widths, vec![Table::DEFAULT_WIDTH; 2]);
         assert!(!c.table_reset_auto_fit(id));
         assert!(c.undo());
-        assert_eq!(c.table(id).unwrap().col_widths, vec![140., 220.]);
+        assert_eq!(c.table(id).unwrap().col_widths[0], 140.);
     }
 
     #[test]
