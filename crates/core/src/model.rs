@@ -440,6 +440,23 @@ impl TableCell {
     }
 }
 
+/// How a table sizes its columns relative to the text column (`avail`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AutoFit {
+    /// Explicit pixel widths (or `fits()` when every column equals `DEFAULT_WIDTH`).
+    #[default]
+    None,
+    /// Untouched external Markdown pipe table: scales proportionally in `widths_in`, writes nothing to Meta.
+    Auto,
+    /// User-proportioned Markdown table (`table_swap_widths`): scales proportionally and persists in Meta.
+    Custom,
+}
+
+impl AutoFit {
+    pub fn is_on(self) -> bool { !matches!(self, Self::None) }
+    pub fn is_custom(self) -> bool { matches!(self, Self::Custom) }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     pub col_widths: Vec<f32>,
@@ -454,8 +471,8 @@ pub struct Table {
     /// Columns set not to wrap (自动换行 off): their text keeps to one line, cut with an ellipsis.
     /// Empty when every column wraps, else one per column (`repair` keeps it so).
     pub nowrap: Vec<bool>,
-    /// Proportional auto-fit for external Markdown pipe tables not yet sized by the user.
-    pub auto_fit: bool,
+    /// Proportional auto-fit mode for Markdown pipe tables.
+    pub auto_fit: AutoFit,
 }
 
 impl Table {
@@ -507,7 +524,7 @@ impl Table {
             w[n - 1] = avail.floor() - each * (n - 1) as f32;
             return w;
         }
-        if !self.auto_fit {
+        if !self.auto_fit.is_on() {
             return self.col_widths.clone();
         }
         let target = avail.floor();
@@ -1377,14 +1394,19 @@ mod tests {
     fn auto_fit_tables_scale_proportionally_and_scroll_when_wide() {
         let mut t = grid(2, 3);
         t.col_widths = vec![50., 50., 100.];
-        t.auto_fit = true;
+        t.auto_fit = AutoFit::Auto;
         assert_eq!(t.widths_in(800.), vec![200., 200., 400.]);
         assert_eq!(t.widths_in(180.), vec![50., 50., 100.], "narrower than sum: scroll");
         assert_eq!(t.widths_in(0.), vec![50., 50., 100.]);
         assert_eq!(t.widths_in(-10.), vec![50., 50., 100.]);
         assert_eq!(t.widths_in(f32::NAN), vec![50., 50., 100.]);
 
+        // Custom also scales proportionally.
+        t.auto_fit = AutoFit::Custom;
+        assert_eq!(t.widths_in(800.), vec![200., 200., 400.]);
+
         // Realistic Standard (820.0) and Wide (1020.0) widths with rounding remainder.
+        t.auto_fit = AutoFit::Auto;
         t.col_widths = vec![50., 50., 96.];
         for avail in [820., 1020.] {
             let w = t.widths_in(avail);
@@ -1398,8 +1420,8 @@ mod tests {
         assert_eq!(guarded.iter().sum::<f32>(), 300.);
         assert!(guarded.iter().all(|&x| x >= Table::MIN_WIDTH), "{guarded:?}");
 
-        // auto_fit == false keeps explicit widths even when narrower than avail.
-        t.auto_fit = false;
+        // AutoFit::None keeps explicit widths even when narrower than avail.
+        t.auto_fit = AutoFit::None;
         t.col_widths = vec![50., 50., 100.];
         assert_eq!(t.widths_in(800.), vec![50., 50., 100.]);
     }
@@ -1427,7 +1449,7 @@ mod tests {
         let rows = (0..nr)
             .map(|r| (0..nc).map(|c| TableCell { blocks: vec![Block::text(&format!("{r}{c}"))], ..TableCell::empty() }).collect())
             .collect();
-        Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows, nowrap: vec![], auto_fit: false }
+        Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows, nowrap: vec![], auto_fit: AutoFit::None }
     }
 
     fn text(t: &Table, r: usize, c: usize) -> String {

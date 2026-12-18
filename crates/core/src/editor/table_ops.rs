@@ -392,7 +392,29 @@ impl Core {
         widths[col] = w;
         self.edit_table(table, |t| {
             t.col_widths = widths;
-            t.auto_fit = false;
+            t.auto_fit = crate::model::AutoFit::None;
+        })
+    }
+
+    /// Moves the divider after `col` in an auto-fit table so `col` and `col + 1` exchange width
+    /// while keeping their combined width constant; preserves proportional auto-fit (`AutoFit::Custom`).
+    pub fn table_swap_widths(&mut self, table: BlockId, col: usize, w: f32, avail: f32) -> bool {
+        let Some(t) = self.table(table) else { return false };
+        if !t.auto_fit.is_on() || col + 1 >= t.ncols() {
+            return false;
+        }
+        let mut widths = t.widths_in(avail);
+        let pair = (widths[col] + widths[col + 1]).max(Table::MIN_WIDTH * 2.);
+        let left = w.clamp(Table::MIN_WIDTH, (pair - Table::MIN_WIDTH).max(Table::MIN_WIDTH)).round();
+        let right = (pair.round() - left).max(Table::MIN_WIDTH);
+        if widths[col] == left && widths[col + 1] == right {
+            return false;
+        }
+        widths[col] = left;
+        widths[col + 1] = right;
+        self.edit_table(table, |t| {
+            t.col_widths = widths;
+            t.auto_fit = crate::model::AutoFit::Custom;
         })
     }
 
@@ -406,9 +428,9 @@ impl Core {
     /// 均分列宽: every column gets the average width (or `DEFAULT_WIDTH` for `auto_fit` so it stays equal-full).
     pub fn table_distribute(&mut self, table: BlockId) {
         self.edit_table(table, |t| {
-            if t.auto_fit || t.fits() {
+            if t.auto_fit.is_on() || t.fits() {
                 t.col_widths.fill(Table::DEFAULT_WIDTH);
-                t.auto_fit = false;
+                t.auto_fit = crate::model::AutoFit::None;
             } else {
                 let avg = t.col_widths.iter().sum::<f32>() / t.col_widths.len().max(1) as f32;
                 t.col_widths.iter_mut().for_each(|w| *w = avg.round());
@@ -422,9 +444,9 @@ impl Core {
         let md = self.markdown;
         let Some(t) = self.table(table) else { return false };
         let (target, fit) = if md {
-            (crate::paste::pipe_table_widths(&t.rows, t.ncols()), true)
+            (crate::paste::pipe_table_widths(&t.rows, t.ncols()), crate::model::AutoFit::Auto)
         } else {
-            (vec![Table::DEFAULT_WIDTH; t.ncols()], false)
+            (vec![Table::DEFAULT_WIDTH; t.ncols()], crate::model::AutoFit::None)
         };
         if t.auto_fit == fit && t.col_widths == target {
             return false;
@@ -551,7 +573,7 @@ impl Core {
             caption: None,
             rows: t.rows[r.top..=r.bottom].iter().map(|row| row[r.left..=r.right].to_vec()).collect(),
             nowrap: (r.left..=r.right).map(|c| t.nowrap(c)).collect(),
-            auto_fit: false,
+            auto_fit: crate::model::AutoFit::None,
         };
         sub.repair();
         vec![Block::new(BlockKind::Table(sub), RichText::default()).fresh_ids()]
@@ -574,7 +596,7 @@ mod tests {
                 .map(|r| (0..nc).map(|c| TableCell { blocks: vec![Block::text(&format!("{r}{c}"))], ..TableCell::empty() }).collect())
                 .collect(),
             nowrap: vec![],
-            auto_fit: false,
+            auto_fit: crate::model::AutoFit::None,
         };
         let b = Block::new(BlockKind::Table(t), RichText::default());
         let id = b.id;
@@ -756,48 +778,70 @@ mod tests {
         let id = doc.blocks[0].id;
         let mut c = Core::new(doc);
         c.markdown = true;
-        assert!(c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::Auto);
         assert_eq!(c.table(id).unwrap().widths_in(820.).iter().sum::<f32>(), 820.);
 
-        // Dragging a column locks auto_fit off and saves custom widths; undo restores auto_fit.
+        // Swapping an inner divider keeps total width equal to avail, upgrades to AutoFit::Custom,
+        // scales proportionally on Wide, persists in table_widths + table_auto_fit, and is undoable.
+        assert!(c.table_swap_widths(id, 0, 120., 820.));
+        assert!(c.table_swap_widths(id, 1, 140., 820.));
+        let t = c.table(id).unwrap();
+        assert_eq!(t.auto_fit, AutoFit::Custom);
+        assert_eq!(t.widths_in(820.).iter().sum::<f32>(), 820.);
+        assert_eq!(t.widths_in(1020.).iter().sum::<f32>(), 1020.);
+        assert!(!crate::markdown::table_widths(&c.doc.blocks).is_empty());
+        assert_eq!(crate::markdown::table_auto_fit(&c.doc.blocks), vec![true]);
+        assert!(c.undo());
+        assert!(c.undo());
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::Auto);
+        assert!(crate::markdown::table_widths(&c.doc.blocks).is_empty());
+        assert!(crate::markdown::table_auto_fit(&c.doc.blocks).is_empty());
+
+        // Dragging a column directly locks auto_fit off and saves custom widths; undo restores Auto.
         assert!(c.table_set_width(id, 1, 300., 820.));
         let t = c.table(id).unwrap();
-        assert!(!t.auto_fit);
+        assert_eq!(t.auto_fit, AutoFit::None);
         assert_eq!(t.col_widths[1], 300.);
         assert!(!crate::markdown::table_widths(&c.doc.blocks).is_empty());
+        assert!(crate::markdown::table_auto_fit(&c.doc.blocks).is_empty());
         assert!(c.undo());
-        assert!(c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::Auto);
         assert!(crate::markdown::table_widths(&c.doc.blocks).is_empty());
 
         // Distributing columns on an auto_fit table resets to DEFAULT_WIDTH (`fits()`) and disables auto_fit.
         c.table_distribute(id);
         let t = c.table(id).unwrap();
-        assert!(!t.auto_fit);
+        assert_eq!(t.auto_fit, AutoFit::None);
         assert!(t.fits());
         assert_eq!(t.col_widths, vec![Table::DEFAULT_WIDTH; 3]);
         assert!(c.undo());
-        assert!(c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::Auto);
 
-        // Resetting a manually resized Markdown table restores pipe_table_widths + auto_fit, and is undoable.
+        // Resetting a Custom or None Markdown table restores pipe_table_widths + AutoFit::Auto, and is undoable.
+        assert!(c.table_swap_widths(id, 0, 120., 820.));
+        assert!(c.table_reset_auto_fit(id));
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::Auto);
+        assert!(crate::markdown::table_auto_fit(&c.doc.blocks).is_empty());
         assert!(c.table_set_width(id, 0, 120., 820.));
-        assert!(!c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::None);
         assert!(c.table_reset_auto_fit(id));
         let t = c.table(id).unwrap();
-        assert!(t.auto_fit);
+        assert_eq!(t.auto_fit, AutoFit::Auto);
         assert!(!c.table_reset_auto_fit(id));
         assert!(c.undo());
-        assert!(!c.table(id).unwrap().auto_fit);
+        assert_eq!(c.table(id).unwrap().auto_fit, AutoFit::None);
     }
 
     #[test]
     fn non_markdown_table_reset_auto_fit_restores_default_widths() {
         let (mut c, id) = core_with(2, 2);
         assert!(!c.markdown);
+        assert!(!c.table_swap_widths(id, 0, 120., 700.), "only active on auto_fit tables");
         assert!(c.table_set_width(id, 0, 140., 700.));
         assert!(!c.table(id).unwrap().fits());
         assert!(c.table_reset_auto_fit(id));
         let t = c.table(id).unwrap();
-        assert!(!t.auto_fit);
+        assert_eq!(t.auto_fit, AutoFit::None);
         assert!(t.fits());
         assert_eq!(t.col_widths, vec![Table::DEFAULT_WIDTH; 2]);
         assert!(!c.table_reset_auto_fit(id));

@@ -75,7 +75,7 @@ pub type Stuck = Rc<RefCell<HashMap<BlockId, Bounds<Pixels>>>>;
 
 pub enum Drag {
     /// Dragging the right border of column `col`, the table drawn in a text column `avail` wide.
-    Resize { table: BlockId, col: usize, x0: f32, w0: f32, live: f32, avail: f32, started: bool },
+    Resize { table: BlockId, col: usize, x0: f32, w0: f32, live: f32, avail: f32, pair: f32, swap_next: bool, started: bool },
     /// Extending a row / column selection along its bar.
     Bars { table: BlockId, cols: bool },
     /// Moving the selected lines `a..=b`, pressed on line `line`. It starts
@@ -132,11 +132,14 @@ impl Editor {
     /// live while one is dragged).
     pub(super) fn table_widths(&self, id: BlockId, t: &Table, avail: f32) -> Vec<f32> {
         let mut w = t.widths_in(avail);
-        if let Some(Drag::Resize { table, col, live, started: true, .. }) = &self.tables.drag
+        if let Some(Drag::Resize { table, col, live, pair, swap_next, started: true, .. }) = &self.tables.drag
             && *table == id
             && let Some(x) = w.get_mut(*col)
         {
             *x = *live;
+            if *swap_next && let Some(next) = w.get_mut(*col + 1) {
+                *next = (*pair - *live).max(Table::MIN_WIDTH);
+            }
         }
         w
     }
@@ -290,13 +293,14 @@ impl Editor {
         if !pressed {
             return self.end_table_drag(window, cx);
         }
-        if let Some(Drag::Resize { x0, w0, live, started, .. }) = &mut self.tables.drag {
+        if let Some(Drag::Resize { x0, w0, live, pair, swap_next, started, .. }) = &mut self.tables.drag {
             let dx = f32::from(p.x) - *x0;
             if !*started {
                 if dx.abs() <= 3. { return; }
                 *started = true;
             }
-            *live = (*w0 + dx).max(Table::MIN_WIDTH);
+            let max_w = if *swap_next { (*pair - Table::MIN_WIDTH).max(Table::MIN_WIDTH) } else { f32::INFINITY };
+            *live = (*w0 + dx).clamp(Table::MIN_WIDTH, max_w);
             cx.notify();
         } else if let Some(Drag::Bars { table, cols }) = self.tables.drag
             && let Some((r, c)) = self.slot_at(table, p, true)
@@ -468,7 +472,9 @@ impl Editor {
         self.tables.scrolled = None;
         self.tables.lift = None;
         match d {
-            Drag::Resize { table, col, live, avail, started: true, .. } if self.core.table_set_width(table, col, live, avail) => {
+            Drag::Resize { table, col, live, avail, swap_next, started: true, .. }
+                if if swap_next { self.core.table_swap_widths(table, col, live, avail) } else { self.core.table_set_width(table, col, live, avail) } =>
+            {
                 self.changed_preserving_viewport(window, cx);
                 self.hold_long_table(table);
             }
@@ -715,6 +721,7 @@ impl R<'_> {
         let id = b.id;
         let env = Env { depth: 0, cell: true, color: None, in_callout: false, root: false, column: false, row: false, quote: false, width: 0., nowrap: false };
         let widths = ed.table_widths(id, t, avail);
+        let swap_fit = t.auto_fit.is_on();
         let n = widths.len();
         let nrows = t.rows.len();
         let total: f32 = widths.iter().sum();
@@ -1075,6 +1082,8 @@ impl R<'_> {
             let bx = BAR + x_of(c + 1);
             let group = SharedString::from(format!("tres-{}", key(5, c)));
             let w0 = widths[c];
+            let swap_next = swap_fit && c + 1 < n;
+            let pair = if swap_next { w0 + widths[c + 1] } else { 0. };
             cell_overlays = cell_overlays.child(
                 div()
                     .id(("tres", key(5, c)))
@@ -1108,7 +1117,7 @@ impl R<'_> {
                                 }
                                 return;
                             }
-                            e.tables.drag = Some(Drag::Resize { table: id, col: c, x0: f32::from(ev.position.x), w0, live: w0, avail, started: false });
+                            e.tables.drag = Some(Drag::Resize { table: id, col: c, x0: f32::from(ev.position.x), w0, live: w0, avail, pair, swap_next, started: false });
                             cx.notify();
                         }),
                     ),

@@ -95,6 +95,9 @@ pub struct Meta {
     /// (`markdown::table_widths`); a table whose columns changed since gets its own back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_widths: Vec<Vec<f32>>,
+    /// Which tables in `table_widths` keep proportional auto-fit (`AutoFit::Custom`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table_auto_fit: Vec<bool>,
     /// A Markdown file's table columns set not to wrap (自动换行 off), as `table_widths` lists
     /// tables (`markdown::table_nowrap`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -210,7 +213,7 @@ impl Default for Meta {
             folder: None, top_order: None, created: 0, modified: 0, pinned: false, pin_order: None, pinned_at: 0, folder_pinned: false, opened: 0,
             width: None, catalogue_closed: true,
             parent: None, order: 0, starred: 0, reading: false, locked: false,
-            info: InfoRow::default(), refs_hidden: false, kept: false, table_widths: vec![], table_nowrap: vec![], table_merges: vec![], table_merge_keys: vec![], folds: vec![], wraps: vec![], unwraps: vec![], code_captions: vec![],
+            info: InfoRow::default(), refs_hidden: false, kept: false, table_widths: vec![], table_auto_fit: vec![], table_nowrap: vec![], table_merges: vec![], table_merge_keys: vec![], folds: vec![], wraps: vec![], unwraps: vec![], code_captions: vec![],
             markdown: false, path: None, name: None, rel: String::new(), kind: DocKind::Doc,
         }
     }
@@ -806,6 +809,8 @@ struct Attached {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     table_widths: Vec<Vec<f32>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    table_auto_fit: Vec<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     table_nowrap: Vec<Vec<bool>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     table_merges: Vec<Vec<[u32; 4]>>,
@@ -826,13 +831,13 @@ type DiskIndex = BTreeMap<String, Attached>;
 impl Attached {
     fn of(id: &str, m: &Meta) -> Self {
         Attached { id: id.to_string(), created: m.created, modified: m.modified, pinned: m.pinned, starred: 0, pin_order: m.pin_order.clone(), pinned_at: m.pinned_at, folder_pinned: m.folder_pinned, order: m.order, top_order: m.top_order,
-            width: m.width, catalogue_closed: m.catalogue_closed, reading: m.reading, locked: m.locked, info: m.info, refs_hidden: m.refs_hidden, kept: m.kept, table_widths: m.table_widths.clone(), table_nowrap: m.table_nowrap.clone(), table_merges: m.table_merges.clone(), table_merge_keys: m.table_merge_keys.clone(), folds: m.folds.clone(), wraps: m.wraps.clone(), unwraps: m.unwraps.clone(), code_captions: m.code_captions.clone() }
+            width: m.width, catalogue_closed: m.catalogue_closed, reading: m.reading, locked: m.locked, info: m.info, refs_hidden: m.refs_hidden, kept: m.kept, table_widths: m.table_widths.clone(), table_auto_fit: m.table_auto_fit.clone(), table_nowrap: m.table_nowrap.clone(), table_merges: m.table_merges.clone(), table_merge_keys: m.table_merge_keys.clone(), folds: m.folds.clone(), wraps: m.wraps.clone(), unwraps: m.unwraps.clone(), code_captions: m.code_captions.clone() }
     }
     /// `starred` is read (`take_star`), and `of` writes it no more: saving drops it from the disk.
     fn meta(&self) -> Meta {
         Meta { created: self.created, modified: self.modified, pinned: self.pinned || self.starred > 0, pin_order: self.pin_order.clone(),
             pinned_at: if self.pinned_at > 0 || self.pinned { self.pinned_at } else { self.starred }, folder_pinned: self.folder_pinned, order: self.order, top_order: self.top_order,
-            width: self.width, catalogue_closed: self.catalogue_closed, reading: self.reading, locked: self.locked, info: self.info, refs_hidden: self.refs_hidden, kept: self.kept, table_widths: self.table_widths.clone(), table_nowrap: self.table_nowrap.clone(), table_merges: self.table_merges.clone(), table_merge_keys: self.table_merge_keys.clone(), folds: self.folds.clone(), wraps: self.wraps.clone(), unwraps: self.unwraps.clone(), code_captions: self.code_captions.clone(), ..Default::default() }
+            width: self.width, catalogue_closed: self.catalogue_closed, reading: self.reading, locked: self.locked, info: self.info, refs_hidden: self.refs_hidden, kept: self.kept, table_widths: self.table_widths.clone(), table_auto_fit: self.table_auto_fit.clone(), table_nowrap: self.table_nowrap.clone(), table_merges: self.table_merges.clone(), table_merge_keys: self.table_merge_keys.clone(), folds: self.folds.clone(), wraps: self.wraps.clone(), unwraps: self.unwraps.clone(), code_captions: self.code_captions.clone(), ..Default::default() }
     }
 }
 
@@ -2668,7 +2673,7 @@ impl Store {
     /// a page parsed off the main thread (`MarkdownLoad`).
     fn markdown_after_parse(&self, id: &str, text: &str, mut doc: Document) -> Document {
         // Column widths set here, which the file cannot hold.
-        if let Some(w) = self.index.get(id).map(|m| &m.table_widths).filter(|w| !w.is_empty()) { crate::markdown::apply_table_widths(&mut doc.blocks, w); }
+        if let Some(m) = self.index.get(id).filter(|m| !m.table_widths.is_empty()) { crate::markdown::apply_table_widths(&mut doc.blocks, &m.table_widths, &m.table_auto_fit); }
         if let Some(w) = self.index.get(id).map(|m| &m.table_nowrap).filter(|w| !w.is_empty()) { crate::markdown::apply_table_nowrap(&mut doc.blocks, w); }
         // Merged cells (#615).
         if let Some(m) = self.index.get(id).filter(|m| !m.table_merges.is_empty()) { crate::markdown::apply_table_merges(&mut doc.blocks, &m.table_merges, &m.table_merge_keys); }
@@ -4088,11 +4093,11 @@ impl Store {
             else if let Err(e) = self.follow_title(id, &title, renamed) { self.warnings.push(format!("未能按标题重命名文件：{e}")); }
         }
         let t = now();
-        let widths = self.is_markdown(id).then(|| (crate::markdown::table_widths(&doc.blocks), crate::markdown::table_nowrap(&doc.blocks), crate::markdown::table_merges(&doc.blocks), crate::markdown::folds(&doc.blocks), crate::markdown::wrap_marks(&doc.blocks), crate::markdown::code_captions(&doc.blocks)));
+        let widths = self.is_markdown(id).then(|| (crate::markdown::table_widths(&doc.blocks), crate::markdown::table_auto_fit(&doc.blocks), crate::markdown::table_nowrap(&doc.blocks), crate::markdown::table_merges(&doc.blocks), crate::markdown::folds(&doc.blocks), crate::markdown::wrap_marks(&doc.blocks), crate::markdown::code_captions(&doc.blocks)));
         let m = self.index.get_mut(id).ok_or_else(|| anyhow::anyhow!("文档不存在"))?;
         m.modified = t;
         // A column resized, a heading folded or code set to wrap in a Markdown file leaves its text as it was: they go here.
-        if let Some((w, n, merges, f, c, names)) = widths { m.table_widths = w; m.table_nowrap = n; (m.table_merges, m.table_merge_keys) = merges; m.folds = f; (m.wraps, m.unwraps) = c; m.code_captions = names; }
+        if let Some((w, af, n, merges, f, c, names)) = widths { m.table_widths = w; m.table_auto_fit = af; m.table_nowrap = n; (m.table_merges, m.table_merge_keys) = merges; m.folds = f; (m.wraps, m.unwraps) = c; m.code_captions = names; }
         let m = m.clone();
         self.save_index()?;
         // What `list` read of it is stale (a link added, for `relocate`); it reads it again anyway.
@@ -6090,23 +6095,30 @@ mod tests {
         let mut s = lib.open();
         let id = s.list().into_iter().find(|e| e.title == "Tables").unwrap().id;
         let widths = |d: &Document| { let mut out = vec![]; fn walk(b: &[crate::model::Block], out: &mut Vec<Vec<f32>>) { for b in b { if let crate::model::BlockKind::Table(t) = &b.kind { out.push(t.col_widths.clone()); } walk(&b.children, out); } } walk(&d.blocks, &mut out); out };
-        let auto_fits = |d: &Document| { let mut out = vec![]; fn walk(b: &[crate::model::Block], out: &mut Vec<bool>) { for b in b { if let crate::model::BlockKind::Table(t) = &b.kind { out.push(t.auto_fit); } walk(&b.children, out); } } walk(&d.blocks, &mut out); out };
+        let auto_fits = |d: &Document| { let mut out = vec![]; fn walk(b: &[crate::model::Block], out: &mut Vec<crate::model::AutoFit>) { for b in b { if let crate::model::BlockKind::Table(t) = &b.kind { out.push(t.auto_fit); } walk(&b.children, out); } } walk(&d.blocks, &mut out); out };
         let mut d = s.load_for_edit(&id, false).unwrap();
-        let own = widths(&d);
-        assert_eq!(auto_fits(&d), vec![true, true]);
+        assert_eq!(auto_fits(&d), vec![crate::model::AutoFit::Auto, crate::model::AutoFit::Auto]);
         // Untouched: nothing kept.
         s.save(&id, &d).unwrap();
-        assert!(s.list().into_iter().find(|e| e.id == id).unwrap().meta.table_widths.is_empty());
-        let crate::model::BlockKind::Table(t) = &mut d.blocks.iter_mut().find(|b| matches!(b.kind, crate::model::BlockKind::Quote)).unwrap().children[0].kind else { panic!() };
-        t.col_widths = vec![300., 90., 140.];
-        t.auto_fit = false;
+        let meta = s.list().into_iter().find(|e| e.id == id).unwrap().meta;
+        assert!(meta.table_widths.is_empty());
+        assert!(meta.table_auto_fit.is_empty());
+        // Divider-swapped top table keeps AutoFit::Custom across reopening while outer-resized stays None.
+        let top_id = d.blocks.iter().find(|b| matches!(b.kind, crate::model::BlockKind::Table(_))).unwrap().id;
+        let nested_id = d.blocks.iter().find(|b| matches!(b.kind, crate::model::BlockKind::Quote)).unwrap().children[0].id;
+        let mut c = crate::editor::Core::new(d);
+        c.markdown = true;
+        assert!(c.table_swap_widths(top_id, 0, 120., 820.));
+        assert!(c.table_set_width(nested_id, 0, 300., 820.));
+        let d = c.doc;
         s.save(&id, &d).unwrap();
         assert_eq!(crate::vfs::read_to_string(lib.0.join("Tables.md")).unwrap(), text, "the file is as it was");
         drop(s);
         let s = lib.open();
         let d = s.load_for_edit(&id, false).unwrap();
-        assert_eq!(widths(&d), vec![own[0].clone(), vec![300., 90., 140.]]);
-        assert_eq!(auto_fits(&d), vec![true, false]);
+        assert_eq!(widths(&d)[0], vec![120., 700.]);
+        assert_eq!(widths(&d)[1][0], 300.);
+        assert_eq!(auto_fits(&d), vec![crate::model::AutoFit::Custom, crate::model::AutoFit::None]);
         // Another editor adds a column: that table's widths are its text's again.
         drop(s);
         crate::vfs::write(lib.0.join("Tables.md"), text.replace("| x | y | z |\n> | - | - | - |\n> | 1 | 2 | 3 |", "| x | y | z | w |\n> | - | - | - | - |\n> | 1 | 2 | 3 | 4 |")).unwrap();
@@ -6114,7 +6126,7 @@ mod tests {
         let d = s.load_for_edit(&id, false).unwrap();
         assert_eq!(widths(&d)[1].len(), 4);
         assert_ne!(widths(&d)[1][0], 300.);
-        assert_eq!(auto_fits(&d), vec![true, true]);
+        assert_eq!(auto_fits(&d), vec![crate::model::AutoFit::Custom, crate::model::AutoFit::Auto]);
     }
 
     /// #531: a heading, a list item and a code block folded in a library Markdown file are folded

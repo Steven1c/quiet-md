@@ -552,7 +552,7 @@ fn more_step(c: &mut Core, rng: &mut Rng, base: &mut Core) -> String {
                 3 => ("datatable", Block::new(BlockKind::DataTable(crate::table::TableRef::new(".assets/n.sqlite")), RichText::default())),
                 4 => {
                     let (nr, nc) = (1 + rng.below(3), 1 + rng.below(3));
-                    let t = Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows: (0..nr).map(|_| (0..nc).map(|_| TableCell::empty()).collect()).collect(), nowrap: vec![], auto_fit: false };
+                    let t = Table { col_widths: vec![100.; nc], header_rows: 0, header_col: false, caption: None, rows: (0..nr).map(|_| (0..nc).map(|_| TableCell::empty()).collect()).collect(), nowrap: vec![], auto_fit: crate::model::AutoFit::None };
                     ("table", Block::new(BlockKind::Table(t), RichText::default()))
                 }
                 5 => {
