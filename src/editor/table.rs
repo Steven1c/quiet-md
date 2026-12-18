@@ -721,7 +721,7 @@ impl R<'_> {
         let id = b.id;
         let env = Env { depth: 0, cell: true, color: None, in_callout: false, root: false, column: false, row: false, quote: false, width: 0., nowrap: false };
         let widths = ed.table_widths(id, t, avail);
-        let swap_fit = t.auto_fit.is_on();
+        let swap_fit = t.auto_fit.is_on() || t.fits();
         let n = widths.len();
         let nrows = t.rows.len();
         let total: f32 = widths.iter().sum();

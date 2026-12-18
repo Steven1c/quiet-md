@@ -396,11 +396,11 @@ impl Core {
         })
     }
 
-    /// Moves the divider after `col` in an auto-fit table so `col` and `col + 1` exchange width
-    /// while keeping their combined width constant; preserves proportional auto-fit (`AutoFit::Custom`).
+    /// Moves the divider after `col` in a fitting or auto-fit table so `col` and `col + 1`
+    /// exchange width while keeping their combined width constant; preserves `AutoFit::Custom`.
     pub fn table_swap_widths(&mut self, table: BlockId, col: usize, w: f32, avail: f32) -> bool {
         let Some(t) = self.table(table) else { return false };
-        if !t.auto_fit.is_on() || col + 1 >= t.ncols() {
+        if (!t.auto_fit.is_on() && !t.fits()) || col + 1 >= t.ncols() {
             return false;
         }
         let mut widths = t.widths_in(avail);
@@ -836,9 +836,16 @@ mod tests {
     fn non_markdown_table_reset_auto_fit_restores_default_widths() {
         let (mut c, id) = core_with(2, 2);
         assert!(!c.markdown);
-        assert!(!c.table_swap_widths(id, 0, 120., 700.), "only active on auto_fit tables");
+        assert!(c.table(id).unwrap().fits());
+        // Fresh `/table` (`fits() == true`) also swaps inner dividers cleanly while keeping total width.
+        assert!(c.table_swap_widths(id, 0, 120., 700.));
+        assert_eq!(c.table(id).unwrap().widths_in(700.), vec![120., 580.]);
+        assert!(c.table_reset_auto_fit(id));
+        assert!(c.table(id).unwrap().fits());
+        // Manually narrowed (`AutoFit::None` & `!fits()`) rejects swap until reset.
         assert!(c.table_set_width(id, 0, 140., 700.));
         assert!(!c.table(id).unwrap().fits());
+        assert!(!c.table_swap_widths(id, 0, 120., 700.), "disabled once narrowed off full width");
         assert!(c.table_reset_auto_fit(id));
         let t = c.table(id).unwrap();
         assert_eq!(t.auto_fit, AutoFit::None);
