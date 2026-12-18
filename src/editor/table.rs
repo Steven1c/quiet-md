@@ -75,7 +75,7 @@ pub type Stuck = Rc<RefCell<HashMap<BlockId, Bounds<Pixels>>>>;
 
 pub enum Drag {
     /// Dragging the right border of column `col`, the table drawn in a text column `avail` wide.
-    Resize { table: BlockId, col: usize, x0: f32, w0: f32, live: f32, avail: f32 },
+    Resize { table: BlockId, col: usize, x0: f32, w0: f32, live: f32, avail: f32, started: bool },
     /// Extending a row / column selection along its bar.
     Bars { table: BlockId, cols: bool },
     /// Moving the selected lines `a..=b`, pressed on line `line`. It starts
@@ -132,7 +132,7 @@ impl Editor {
     /// live while one is dragged).
     pub(super) fn table_widths(&self, id: BlockId, t: &Table, avail: f32) -> Vec<f32> {
         let mut w = t.widths_in(avail);
-        if let Some(Drag::Resize { table, col, live, .. }) = &self.tables.drag
+        if let Some(Drag::Resize { table, col, live, started: true, .. }) = &self.tables.drag
             && *table == id
             && let Some(x) = w.get_mut(*col)
         {
@@ -144,7 +144,7 @@ impl Editor {
     /// A table drawn with a live width, re-measured every frame it changes.
     pub(super) fn table_override(&self) -> Option<(BlockId, u64)> {
         match &self.tables.drag {
-            Some(Drag::Resize { table, live, .. }) => Some((*table, live.to_bits() as u64 | 1)),
+            Some(Drag::Resize { table, live, started: true, .. }) => Some((*table, live.to_bits() as u64 | 1)),
             _ => None,
         }
     }
@@ -290,8 +290,13 @@ impl Editor {
         if !pressed {
             return self.end_table_drag(window, cx);
         }
-        if let Some(Drag::Resize { x0, w0, live, .. }) = &mut self.tables.drag {
-            *live = (*w0 + f32::from(p.x) - *x0).max(Table::MIN_WIDTH);
+        if let Some(Drag::Resize { x0, w0, live, started, .. }) = &mut self.tables.drag {
+            let dx = f32::from(p.x) - *x0;
+            if !*started {
+                if dx.abs() <= 3. { return; }
+                *started = true;
+            }
+            *live = (*w0 + dx).max(Table::MIN_WIDTH);
             cx.notify();
         } else if let Some(Drag::Bars { table, cols }) = self.tables.drag
             && let Some((r, c)) = self.slot_at(table, p, true)
@@ -463,7 +468,7 @@ impl Editor {
         self.tables.scrolled = None;
         self.tables.lift = None;
         match d {
-            Drag::Resize { table, col, live, avail, .. } if self.core.table_set_width(table, col, live, avail) => {
+            Drag::Resize { table, col, live, avail, started: true, .. } if self.core.table_set_width(table, col, live, avail) => {
                 self.changed_preserving_viewport(window, cx);
                 self.hold_long_table(table);
             }
@@ -761,7 +766,7 @@ impl R<'_> {
             let mut all = ed.tables.rows.borrow_mut();
             let rows = all.entry(id).or_default();
             // While a column is dragged the rows out of sight keep the height they had: measured again once it is let go.
-            let live = matches!(ed.tables.drag, Some(Drag::Resize { table, .. }) if table == id);
+            let live = matches!(ed.tables.drag, Some(Drag::Resize { table, started: true, .. }) if table == id);
             let seed = if live { rows.seed().unwrap_or(seed) } else { seed };
             let keys = rows.sync(t, seed, ed.core.generation, &held);
             let known = rows.known(&keys);
@@ -1090,10 +1095,20 @@ impl R<'_> {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |e, ev: &MouseDownEvent, _, cx| {
+                        cx.listener(move |e, ev: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             e.tables.insert = None;
-                            e.tables.drag = Some(Drag::Resize { table: id, col: c, x0: f32::from(ev.position.x), w0, live: w0, avail });
+                            if ev.click_count >= 2 {
+                                e.tables.drag = None;
+                                if e.core.table_reset_auto_fit(id) {
+                                    e.changed_preserving_viewport(window, cx);
+                                    e.hold_long_table(id);
+                                } else {
+                                    cx.notify();
+                                }
+                                return;
+                            }
+                            e.tables.drag = Some(Drag::Resize { table: id, col: c, x0: f32::from(ev.position.x), w0, live: w0, avail, started: false });
                             cx.notify();
                         }),
                     ),
@@ -1197,7 +1212,7 @@ impl R<'_> {
                             .pb(px(12.))
                             .overflow_x_scroll()
                             .track_scroll(&scroll)
-                            .child(div().flex().flex_col().w(px(BAR + total)).when_some(caption_row, |d, c| d.child(c)).child(grid)),
+                            .child(div().flex().flex_col().w(px(BAR + total)).ml(px(((avail - total) * 0.5).max(0.))).when_some(caption_row, |d, c| d.child(c)).child(grid)),
                     )
                     .child(edges.absolute().top_0().left_0().size_full())
                     // In the 12 below the cells, under the text column.
