@@ -6106,7 +6106,7 @@ mod tests {
         // Divider-swapped top table keeps AutoFit::Custom across reopening while outer-resized stays None.
         let top_id = d.blocks.iter().find(|b| matches!(b.kind, crate::model::BlockKind::Table(_))).unwrap().id;
         let nested_id = d.blocks.iter().find(|b| matches!(b.kind, crate::model::BlockKind::Quote)).unwrap().children[0].id;
-        let mut c = crate::editor::Core::new(d);
+        let mut c = crate::editor::core::Core::new(d);
         c.markdown = true;
         assert!(c.table_swap_widths(top_id, 0, 120., 820.));
         assert!(c.table_set_width(nested_id, 0, 300., 820.));
