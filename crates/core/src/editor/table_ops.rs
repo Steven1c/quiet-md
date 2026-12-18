@@ -755,6 +755,7 @@ mod tests {
         let doc = crate::markdown::parse_file("| a | b | c |\n| - | - | - |\n| 1 | 2 | 3 |\n", "t", None);
         let id = doc.blocks[0].id;
         let mut c = Core::new(doc);
+        c.markdown = true;
         assert!(c.table(id).unwrap().auto_fit);
         assert_eq!(c.table(id).unwrap().widths_in(820.).iter().sum::<f32>(), 820.);
 
