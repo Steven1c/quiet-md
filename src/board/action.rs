@@ -168,7 +168,7 @@ pub enum BoardAction {
     /// 偏好设置 › 框选模式 (`appState.boxSelectionMode`), 输入设备 (`inputDevice`).
     BoxSelection(BoxSelectionMode),
     InputDevice(InputDevice),
-    /// `actionToggleTheme` (⇧⌥D): the app's appearance, light or dark.
+    /// `actionToggleTheme` (⇧⌥D): the board's own appearance, independent of the main app.
     ToggleAppearance,
     // other
     /// `actionClearCanvas` (the main menu's 重置画布, after its confirm dialog).

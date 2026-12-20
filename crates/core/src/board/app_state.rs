@@ -209,7 +209,7 @@ impl Default for AppState {
     /// test environment uses "sharp").
     fn default() -> Self {
         AppState {
-            active_tool: ActiveTool { ty: ToolType::Selection, locked: false, from_selection: false, last_active_tool: None },
+            active_tool: ActiveTool { ty: ToolType::Selection, locked: true, from_selection: false, last_active_tool: None },
             preferred_selection_tool: PreferredSelectionTool { ty: ToolType::Selection, initialized: false },
             current_item_stroke_color: DEFAULT_STROKE_COLOR.into(),
             current_item_background_color: DEFAULT_BACKGROUND_COLOR.into(),

@@ -611,71 +611,75 @@ impl BoardView {
 
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        text_editor::restyle(self, window, cx);
-        tools::laser::tick(self, window, cx);
-        find::follow_scene(self);
-        let palette = chrome::palette::render(self, window, cx);
-        let charts = chrome::charts::render(self, window, cx);
-        let mermaid = chrome::mermaid::render(self, window, cx);
-        let export = chrome::export::render(self, window, cx);
-        let loading = chrome::export::render_confirm(self, window, cx);
-        // and when the keys are nobody's (a menu or popup that held them closed): they come back to
-        // the board, not to nothing until a click on it
-        let refocus = std::mem::take(&mut self.refocus) || window.focused(cx).is_none();
-        if refocus && self.text.is_none() && self.frame_name.is_none() { self.focus(window, cx); }
-        let canvas_el = canvas::canvas_element(self, cx).into_any_element();
-        let editor = text_editor::element(self, window, cx);
-        let labels = frame_name::labels(self, window);
-        let frame_name = frame_name::element(self, cx);
-        let unlock = chrome::unlock::render(self, cx);
-        let convert = chrome::convert::render(self, cx);
-        let link_popup = links::popup(self, window, cx);
-        let link_tip = links::hotspot(self);
-        let link_dialog = links::dialog(self, window, cx);
-        find::grab(self, window, cx);
-        let search = find::panel(self, window, cx);
-        library::grab(self, window, cx);
-        let library = library::panel(self, window, cx);
-        let me = cx.entity();
-        let chrome = self.chrome.get_or_insert_with(|| cx.new(|cx| chrome::ChromeView::new(&me, cx))).clone();
-        let hint = self.font_hint.get_or_insert_with(|| cx.new(font_hint::FontHint::new)).clone();
-        div()
-            .id("board")
-            // view mode leaves out the editing keys (`keys::bind_keys`)
-            .key_context(if self.app.view_mode_enabled { "Board ViewMode" } else { "Board" })
-            .track_focus(&self.focus)
-            .occlude()
-            .relative()
-            .size_full()
-            .bg(render::color(color::color_or_black(&self.app.view_background_color), 1.))
-            .font_family(crate::theme::DOC_UI_FONT)
-            .cursor(canvas::cursor(self))
-            .map(|d| keys::listeners(d, cx))
-            .map(|d| canvas::listeners(d, cx))
-            .child(canvas_el)
-            // frame names (and the rename field) stay inside the board: a
-            // frame scrolled off the left edge would put its name over the sidebar
-            .child(div().absolute().top_0().left_0().size_full().overflow_hidden().children(labels).children(frame_name).children(unlock).children(convert))
-            .children(editor)
-            .child(AnyView::from(chrome).cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
-            // the link popup over the chrome (upstream's `--zIndex-hyperlinkContainer` is over the UI layer)
-            .child(div().absolute().top_0().left_0().size_full().overflow_hidden().children(link_tip).children(link_popup))
-            .children(link_dialog)
-            // find on canvas and the library, on the right over the chrome (upstream's sidebar's two tabs)
-            .children(search)
-            .children(library)
-            .children(palette)
-            .children(charts)
-            .children(mermaid)
-            .children(export)
-            .children(loading)
-            // the hint line follows gestures the cached chrome doesn't redraw for
-            .children(chrome::hints::line(self))
-            .children(chrome::hints::cursor(self))
-            .child(hint)
-            .children(canvas::capture_layer(self, cx))
-            // over the chrome, under its popovers (upstream's `--zIndex-eyeDropperBackdrop`)
-            .children(eye_dropper::render(self, cx))
+        let dark = prefs::is_dark();
+        let el = crate::theme::with_dark(dark, || {
+            text_editor::restyle(self, window, cx);
+            tools::laser::tick(self, window, cx);
+            find::follow_scene(self);
+            let palette = chrome::palette::render(self, window, cx);
+            let charts = chrome::charts::render(self, window, cx);
+            let mermaid = chrome::mermaid::render(self, window, cx);
+            let export = chrome::export::render(self, window, cx);
+            let loading = chrome::export::render_confirm(self, window, cx);
+            // and when the keys are nobody's (a menu or popup that held them closed): they come back to
+            // the board, not to nothing until a click on it
+            let refocus = std::mem::take(&mut self.refocus) || window.focused(cx).is_none();
+            if refocus && self.text.is_none() && self.frame_name.is_none() { self.focus(window, cx); }
+            let canvas_el = canvas::canvas_element(self, cx).into_any_element();
+            let editor = text_editor::element(self, window, cx);
+            let labels = frame_name::labels(self, window);
+            let frame_name = frame_name::element(self, cx);
+            let unlock = chrome::unlock::render(self, cx);
+            let convert = chrome::convert::render(self, cx);
+            let link_popup = links::popup(self, window, cx);
+            let link_tip = links::hotspot(self);
+            let link_dialog = links::dialog(self, window, cx);
+            find::grab(self, window, cx);
+            let search = find::panel(self, window, cx);
+            library::grab(self, window, cx);
+            let library = library::panel(self, window, cx);
+            let me = cx.entity();
+            let chrome = self.chrome.get_or_insert_with(|| cx.new(|cx| chrome::ChromeView::new(&me, cx))).clone();
+            let hint = self.font_hint.get_or_insert_with(|| cx.new(font_hint::FontHint::new)).clone();
+            div()
+                .id("board")
+                // view mode leaves out the editing keys (`keys::bind_keys`)
+                .key_context(if self.app.view_mode_enabled { "Board ViewMode" } else { "Board" })
+                .track_focus(&self.focus)
+                .occlude()
+                .relative()
+                .size_full()
+                .bg(render::color(color::color_or_black(&self.app.view_background_color), 1.))
+                .font_family(crate::theme::DOC_UI_FONT)
+                .cursor(canvas::cursor(self))
+                .map(|d| keys::listeners(d, cx))
+                .map(|d| canvas::listeners(d, cx))
+                .child(canvas_el)
+                // frame names (and the rename field) stay inside the board: a
+                // frame scrolled off the left edge would put its name over the sidebar
+                .child(div().absolute().top_0().left_0().size_full().overflow_hidden().children(labels).children(frame_name).children(unlock).children(convert))
+                .children(editor)
+                .child(AnyView::from(chrome).cached(StyleRefinement::default().absolute().top_0().left_0().size_full()))
+                // the link popup over the chrome (upstream's `--zIndex-hyperlinkContainer` is over the UI layer)
+                .child(div().absolute().top_0().left_0().size_full().overflow_hidden().children(link_tip).children(link_popup))
+                .children(link_dialog)
+                // find on canvas and the library, on the right over the chrome (upstream's sidebar's two tabs)
+                .children(search)
+                .children(library)
+                .children(palette)
+                .children(charts)
+                .children(mermaid)
+                .children(export)
+                .children(loading)
+                // the hint line follows gestures the cached chrome doesn't redraw for
+                .children(chrome::hints::line(self))
+                .children(chrome::hints::cursor(self))
+                .child(hint)
+                .children(canvas::capture_layer(self, cx))
+                // over the chrome, under its popovers (upstream's `--zIndex-eyeDropperBackdrop`)
+                .children(eye_dropper::render(self, cx))
+        });
+        prefs::scheme_with(dark, el)
     }
 }
 

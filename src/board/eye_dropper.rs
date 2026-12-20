@@ -60,7 +60,7 @@ impl EyeDropper {
 }
 
 /// `getColorToApply`: the shown color as the element's (dark mode undone).
-pub(crate) fn to_apply(c: Rgba) -> String { rgb_to_hex(if crate::theme::dark() { remove_dark_mode_filter(c) } else { c }) }
+pub(crate) fn to_apply(c: Rgba) -> String { rgb_to_hex(if super::prefs::is_dark() { remove_dark_mode_filter(c) } else { c }) }
 
 thread_local! {
     /// The boards with one open, for the chrome (drawn while the board is borrowed).
@@ -118,8 +118,10 @@ pub(crate) fn bucket_alt(me: &mut BoardView, alt: bool, window: &mut Window, cx:
 /// The color under window point `at`, as the board shows it.
 fn sample(me: &mut BoardView, at: Point<Pixels>, window: &mut Window) {
     if me.eye_dropper.is_none() { return; }
-    let bg = super::render::color(super::color::color_or_black(&me.app.view_background_color), 1.);
-    let c = me.painter.borrow_mut().sample(&me.scene, &me.files, bg, &me.faded, me.view(), at, window);
+    let c = super::prefs::with_dark(|| {
+        let bg = super::render::color(super::color::color_or_black(&me.app.view_background_color), 1.);
+        me.painter.borrow_mut().sample(&me.scene, &me.files, bg, &me.faded, me.view(), at, window)
+    });
     if let Some(d) = &mut me.eye_dropper { d.shown = c; }
 }
 

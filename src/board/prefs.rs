@@ -9,7 +9,68 @@
 //! the tool and its lock aren't either (where the user was, not a setting).
 
 use super::app_state::{AppState, BoxSelectionMode, InputDevice, STATS_ELEMENT_PROPERTIES, STATS_GENERAL};
+use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Window};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU8, Ordering};
+
+const DARK_FOLLOW: u8 = 0;
+const DARK_LIGHT: u8 = 1;
+const DARK_DARK: u8 = 2;
+const DARK_UNINIT: u8 = 3;
+static DARK: AtomicU8 = AtomicU8::new(DARK_UNINIT);
+
+fn encode_dark(on: Option<bool>) -> u8 { match on { None => DARK_FOLLOW, Some(false) => DARK_LIGHT, Some(true) => DARK_DARK } }
+fn decode_dark(v: u8) -> Option<bool> { match v { DARK_LIGHT => Some(false), DARK_DARK => Some(true), _ => None } }
+
+/// The board's saved appearance override (`None` follows the main app).
+pub fn dark_pref() -> Option<bool> {
+    let v = DARK.load(Ordering::Relaxed);
+    if v != DARK_UNINIT { return decode_dark(v); }
+    let d = crate::settings::prefs().board.dark;
+    DARK.store(encode_dark(d), Ordering::Relaxed);
+    d
+}
+
+/// Whether the board draws in dark mode (its own override, else the main app's).
+pub fn is_dark() -> bool { dark_pref().unwrap_or_else(crate::theme::dark) }
+
+/// Sets and saves the board's own appearance override (`None` follows the main app).
+pub fn set_dark(on: Option<bool>) -> anyhow::Result<()> {
+    let mut p = crate::settings::prefs();
+    if p.board.dark != on {
+        p.board.dark = on;
+        crate::settings::save(&p)?;
+    }
+    DARK.store(encode_dark(on), Ordering::Relaxed);
+    Ok(())
+}
+
+/// Runs `f` in the board's own appearance (`theme::with_dark`), keeping
+/// `theme::light` exports light.
+pub fn with_dark<R>(f: impl FnOnce() -> R) -> R { crate::theme::with_dark(is_dark(), f) }
+
+/// Lays out, prepaints and paints `child` in one look (`theme::with_dark`),
+/// matching `gallery::Scheme` so `RenderOnce` design components and deferred
+/// popups follow the board's appearance independently of the main window.
+pub(crate) struct Scheme { dark: bool, child: AnyElement }
+impl Element for Scheme {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> { None }
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> { None }
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        (crate::theme::with_dark(self.dark, || self.child.request_layout(window, cx)), ())
+    }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        crate::theme::with_dark(self.dark, || { self.child.prepaint(window, cx); });
+    }
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        crate::theme::with_dark(self.dark, || self.child.paint(window, cx));
+    }
+}
+
+pub(crate) fn scheme(child: impl IntoElement) -> Scheme { scheme_with(is_dark(), child) }
+pub(crate) fn scheme_with(dark: bool, child: impl IntoElement) -> Scheme { Scheme { dark, child: child.into_any_element() } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,6 +89,8 @@ pub struct BoardPrefs {
     /// `bindingPreference == "enabled"`.
     pub arrow_binding: bool,
     pub midpoint_snapping: bool,
+    /// The board's own appearance override (`None` follows the main app).
+    pub dark: Option<bool>,
 }
 
 impl Default for BoardPrefs {
@@ -40,7 +103,7 @@ impl BoardPrefs {
         BoardPrefs {
             show_hints: a.show_hints, box_selection: a.box_selection_mode.as_str().into(), input_device: a.input_device.as_str().into(),
             zen_mode: a.zen_mode_enabled, stats: a.stats.open, stats_panels: a.stats.panels, snap_to_objects: a.objects_snap_mode_enabled,
-            arrow_binding: a.binding_preference, midpoint_snapping: a.is_midpoint_snapping_enabled,
+            arrow_binding: a.binding_preference, midpoint_snapping: a.is_midpoint_snapping_enabled, dark: None,
         }
     }
 
@@ -67,7 +130,7 @@ pub fn load(a: &mut AppState) { crate::settings::prefs().board.apply(a); }
 /// from the saved ones (an error comes back for a toast).
 pub fn store(a: &AppState) -> anyhow::Result<()> {
     let mut p = crate::settings::prefs();
-    let next = BoardPrefs::of(a);
+    let next = BoardPrefs { dark: p.board.dark, ..BoardPrefs::of(a) };
     if p.board == next { return Ok(()); }
     p.board = next;
     crate::settings::save(&p)
