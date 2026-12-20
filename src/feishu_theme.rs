@@ -99,7 +99,7 @@ impl Theme {
     /// Dark mode: N400 mirrors to L 0.41 and vanishes on raised surfaces (GitHub #319); take the base theme's.
     pub fn text_disabled() -> Hsla { if crate::theme::dark() { crate::theme::Theme::text_disabled() } else { c(ud::N400) } }
     pub fn text_code() -> Hsla { c(ud::N800) }
-    pub fn link() -> Hsla { crate::theme::lift(c(ud::B500), 4.5) }
+    pub fn link() -> Hsla { crate::theme::Theme::link() }
     pub fn primary() -> Hsla { c(ud::B600) }
     pub fn primary_500() -> Hsla { c(ud::B500) }
     /// `--primary-fill-solid-01`.
@@ -137,7 +137,7 @@ impl Theme {
     pub fn shadow() -> Hsla { ta(31, 35, 41, 0.10) }
     /// `--B200`: ring of a code block / callout whose handle menu is open.
     pub fn code_hover_ring() -> Hsla { c(ud::B200) }
-    pub fn quote_bar() -> Hsla { c(ud::N400) }
+    pub fn quote_bar() -> Hsla { crate::theme::Theme::quote_bar() }
     pub fn caret() -> Hsla { c(ud::N900) }
     pub fn pinned() -> Hsla { c(0x10a893) }
     /// Table header row / column fill (N100).
@@ -234,7 +234,7 @@ pub const TITLE: BlockMetrics = BlockMetrics { size: 34.0, line_height: 55.25, m
 
 pub use crate::theme::{craft, ca, mix, ta};
 
-impl Theme { pub fn link_hover() -> Hsla { crate::theme::lift(c(ud::old::B600), 4.5) } }
+impl Theme { pub fn link_hover() -> Hsla { crate::theme::Theme::link_hover() } }
 
 impl Theme { pub fn table_line() -> Hsla { ca(craft::N1000, 0.09) } }
 

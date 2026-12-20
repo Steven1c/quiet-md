@@ -402,14 +402,14 @@ impl R<'_> {
     fn quote_block(&self, b: &Block, env: Env, cx: &mut Context<Editor>) -> AnyElement {
         let rtl = block_rtl(b);
         let (bar, pad_l, pad_r, pad_y, radius) = (4., 24., 16., 14., 6.);
-        let color = if theme::dark() { Some(Theme::quote_text()) } else { theme::style().color("quote.color").or(env.color) };
+        let color = if crate::theme::dark() { Some(crate::theme::Theme::quote_text()) } else { theme::style().color("quote.color").or(env.color) };
         div()
             .relative()
-            .bg(Theme::quote_bg())
+            .bg(crate::theme::Theme::quote_bg())
             .py(px(pad_y))
             .when(!rtl, |d| d.pl(px(pad_l)).pr(px(pad_r)).rounded_r(px(radius)))
             .when(rtl, |d| d.pr(px(pad_l)).pl(px(pad_r)).rounded_l(px(radius)))
-            .child(div().absolute().when(!rtl, |d| d.left_0()).when(rtl, |d| d.right_0()).top_0().bottom_0().w(px(bar)).bg(Theme::quote_bar()))
+            .child(div().absolute().when(!rtl, |d| d.left_0()).when(rtl, |d| d.right_0()).top_0().bottom_0().w(px(bar)).bg(crate::theme::Theme::quote_bar()))
             .child(self.blocks(&b.children, Env { color, quote: true, width: (env.width - pad_l - pad_r).max(0.), ..env }, cx))
             .into_any_element()
     }
