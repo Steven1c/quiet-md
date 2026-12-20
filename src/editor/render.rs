@@ -198,7 +198,7 @@ pub(super) fn margins(b: &Block, env: Env) -> (f32, f32) {
             (m.mt, m.mb)
         }
         // Decorated blocks and code keep a little more air than text.
-        BlockKind::Code { .. } | BlockKind::Callout { .. } => (16., 16.),
+        BlockKind::Code { .. } | BlockKind::Callout { .. } | BlockKind::Quote => (16., 16.),
         // `.table`: 12 above and below.
         BlockKind::Table(_) => if crate::settings::feishu() { (29.5, 22.) } else { (16., 16.) },
         // `.paragraph` padding: one block every 35pt.
@@ -399,6 +399,21 @@ impl R<'_> {
         col
     }
 
+    fn quote_block(&self, b: &Block, env: Env, cx: &mut Context<Editor>) -> AnyElement {
+        let rtl = block_rtl(b);
+        let (bar, pad_l, pad_r, pad_y, radius) = (4., 24., 16., 14., 6.);
+        let color = if theme::dark() { Some(Theme::quote_text()) } else { theme::style().color("quote.color").or(env.color) };
+        div()
+            .relative()
+            .bg(Theme::quote_bg())
+            .py(px(pad_y))
+            .when(!rtl, |d| d.pl(px(pad_l)).pr(px(pad_r)).rounded_r(px(radius)))
+            .when(rtl, |d| d.pr(px(pad_l)).pl(px(pad_r)).rounded_l(px(radius)))
+            .child(div().absolute().when(!rtl, |d| d.left_0()).when(rtl, |d| d.right_0()).top_0().bottom_0().w(px(bar)).bg(Theme::quote_bar()))
+            .child(self.blocks(&b.children, Env { color, quote: true, width: (env.width - pad_l - pad_r).max(0.), ..env }, cx))
+            .into_any_element()
+    }
+
     pub(super) fn block(&self, b: &Block, siblings: &[Block], idx: usize, env: Env, cx: &mut Context<Editor>) -> AnyElement {
         if crate::settings::feishu() { return self.block_feishu(b, siblings, idx, env, cx); }
 
@@ -409,19 +424,7 @@ impl R<'_> {
             BlockKind::Text | BlockKind::Heading { .. } => self.text_block(b, env, cx),
             BlockKind::Bullet | BlockKind::Ordered { .. } | BlockKind::Todo { .. } => self.list_item(b, siblings, idx, env, cx),
             BlockKind::Code { lang, wrap, .. } => self.code_block(b, lang, *wrap, cx),
-            // The focus decoration: a 4pt bar at the column edge, the text
-            // 12pt after it and unchanged.
-            BlockKind::Quote => {
-                let (indent, bar) = (theme::style().num("quote.indent"), theme::style().num("quote.bar"));
-                let rtl = block_rtl(b);
-                div()
-                    .relative()
-                    .when(!rtl, |d| d.pl(px(indent)))
-                    .when(rtl, |d| d.pr(px(indent)))
-                    .child(div().absolute().when(!rtl, |d| d.left_0()).when(rtl, |d| d.right_0()).top_0().bottom_0().w(px(bar)).rounded(px((bar / 4.).min(1.))).bg(Theme::quote_bar()))
-                    .child(self.blocks(&b.children, Env { quote: true, width: env.width - indent, ..env }, cx))
-                    .into_any_element()
-            }
+            BlockKind::Quote => self.quote_block(b, env, cx),
             BlockKind::Callout { emoji, bg, border, text_color, .. } => {
                 let bgc = bg.as_ref().and_then(|c| theme::callout_bg(&c.0)).unwrap_or(theme::c(craft::O50));
                 let bc = border.as_ref().and_then(|c| theme::callout_border(&c.0)).unwrap_or(theme::c(craft::O200));
@@ -2381,18 +2384,7 @@ pub(super) fn block_feishu(&self, b: &Block, siblings: &[Block], idx: usize, env
             BlockKind::Text | BlockKind::Heading { .. } => self.text_block(b, env, cx),
             BlockKind::Bullet | BlockKind::Ordered { .. } | BlockKind::Todo { .. } => self.list_item(b, siblings, idx, env, cx),
             BlockKind::Code { lang, wrap, .. } => self.code_block(b, lang, *wrap, cx),
-            BlockKind::Quote => {
-                let st = theme::style();
-                let (indent, bar) = (st.num("quote.indent"), st.num("quote.bar"));
-                let rtl = block_rtl(b);
-                div()
-                    .relative()
-                    .when(!rtl, |d| d.pl(px(indent)))
-                    .when(rtl, |d| d.pr(px(indent)))
-                    .child(div().absolute().when(!rtl, |d| d.left_0()).when(rtl, |d| d.right_0()).top_0().bottom_0().w(px(bar)).rounded(px((bar / 2.).min(1.))).bg(Theme::quote_bar()))
-                    .child(self.blocks(&b.children, Env { color: st.color("quote.color").or(env.color), quote: true, width: env.width - indent, ..env }, cx))
-                    .into_any_element()
-            }
+            BlockKind::Quote => self.quote_block(b, env, cx),
             BlockKind::Callout { emoji, bg, border, text_color, .. } => {
                 // No colour of its own: the base's light orange, or the theme's.
                 let bgc = bg.as_ref().and_then(|c| theme::callout_bg(&c.0)).or_else(|| theme::callout_bg("light-orange")).unwrap_or(theme::c(0xfff5eb));

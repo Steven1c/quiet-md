@@ -2276,7 +2276,7 @@ fn width_share(n: &Handle) -> Option<f32> {
 /// `[!TYPE]`s still become a callout, with 💡. The type as written and its
 /// folding sign (`+` / `-`) are kept (`md`), the title is a bold first paragraph.
 /// A GFM alert's (`[!TIP]`) or Obsidian callout's type: its emoji and hue.
-fn alert_style(ty: &str) -> (&'static str, &'static str) {
+pub fn alert_style(ty: &str) -> (&'static str, &'static str) {
     match ty.to_ascii_lowercase().as_str() {
         "note" | "info" | "todo" => ("ℹ️", "blue"),
         "abstract" | "summary" | "tldr" | "example" => ("📝", "purple"),

@@ -1339,6 +1339,16 @@ impl Editor {
     }
 
     pub fn new_callout_kind(&self) -> BlockKind {
+        if self.markdown {
+            let (emoji, hue) = fdl_core::paste::alert_style("note");
+            return BlockKind::Callout {
+                emoji: emoji.into(),
+                bg: Some(ColorName(format!("light-{hue}"))),
+                border: Some(ColorName(hue.into())),
+                text_color: None,
+                md: Some("note".into()),
+            };
+        }
         // The last callout colours, and the last picked emoji (else a
         // random one).
         let s = super::emoji::callout_setting();

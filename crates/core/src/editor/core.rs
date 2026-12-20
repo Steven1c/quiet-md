@@ -3785,10 +3785,19 @@ impl Core {
             (!lang.contains(char::is_whitespace) && !in_callout)
                 .then(|| BlockKind::code(crate::lang::resolve(lang)))
         };
+        let callout = |raw: &str| -> Option<BlockKind> {
+            if in_cell || in_callout { return None; }
+            if in_quote {
+                let solo = self.parent_of(id).is_some_and(|p| matches!(p.kind, BlockKind::Quote) && p.children.len() == 1);
+                return solo.then(|| parse_callout_marker(raw)).flatten();
+            }
+            raw.strip_prefix('>').map(str::trim_start).and_then(parse_callout_marker)
+        };
         if enter {
-            return prefix.strip_prefix("```").and_then(code);
+            return prefix.strip_prefix("```").and_then(code).or_else(|| callout(prefix));
         }
         let body = prefix.strip_suffix(' ')?;
+        if let Some(k) = callout(body) { return Some(k); }
         match body {
             "-" | "*" | "+" => return Some(BlockKind::Bullet),
             "[]" | "[ ]" | "【】" => return Some(BlockKind::Todo { done: false }),
@@ -3887,7 +3896,13 @@ impl Core {
         self.break_coalescing();
         let t = self.text_mut(p.block).unwrap();
         t.replace(0..p.offset, &RichText::default());
-        if matches!(kind, BlockKind::Quote) {
+        if matches!(kind, BlockKind::Callout { .. })
+            && let Some(pid) = self.parent_of(p.block).filter(|par| matches!(par.kind, BlockKind::Quote) && par.children.len() == 1).map(|par| par.id)
+        {
+            if let Some(par) = self.block_mut(pid) {
+                par.kind = kind;
+            }
+        } else if matches!(kind, BlockKind::Quote | BlockKind::Callout { .. }) {
             self.wrap_blocks(&[p.block], kind);
         } else {
             if matches!(kind, BlockKind::Code { .. })
@@ -4504,6 +4519,25 @@ impl Core {
         }
         out
     }
+}
+
+/// Parse an Obsidian/GFM callout marker (`[!note]`, `[!tip]+`, `[!warning]-`).
+fn parse_callout_marker(s: &str) -> Option<BlockKind> {
+    let inner = s.strip_prefix("[!")?;
+    let (ty, fold) = if let Some(t) = inner.strip_suffix("]+") { (t, "+") }
+        else if let Some(t) = inner.strip_suffix("]-") { (t, "-") }
+        else { (inner.strip_suffix(']')?, "") };
+    if ty.is_empty() || ty.ends_with('-') || !ty.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
+        return None;
+    }
+    let (emoji, hue) = crate::paste::alert_style(ty);
+    Some(BlockKind::Callout {
+        emoji: emoji.into(),
+        bg: Some(ColorName(format!("light-{hue}"))),
+        border: Some(ColorName(hue.into())),
+        text_color: None,
+        md: Some(format!("{ty}{fold}")),
+    })
 }
 
 /// The full-width spellings a Chinese input method types for a line-start
@@ -6648,5 +6682,47 @@ mod tests {
         // editor.
         assert_eq!(next_word("中文标题", 0), 3);
         assert_eq!(prev_word("中文标题", 12), 9);
+    }
+
+    #[test]
+    fn callout_live_markdown_shortcuts() {
+        // Direct `> [!note]` + Space on a text block wraps into a Callout with md-type.
+        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+        c.markdown = true;
+        c.insert_text("> [!note] ");
+        assert!(c.markdown_block_shortcut());
+        assert!(matches!(&c.doc.blocks[0].kind, BlockKind::Callout { emoji, md: Some(m), .. } if emoji == "ℹ️" && m == "note"));
+        assert_eq!(c.doc.blocks[0].children.len(), 1);
+        assert_eq!(c.doc.blocks[0].children[0].text.text, "");
+        // Undo restores the literal prefix.
+        c.undo();
+        assert_eq!(c.doc.blocks[0].text.text, "> [!note] ");
+
+        // `> ` turns into Quote first, then `[!tip]+` + Enter upgrades the 1-child Quote in place.
+        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+        c.markdown = true;
+        c.insert_text("> ");
+        assert!(c.markdown_block_shortcut());
+        assert!(matches!(&c.doc.blocks[0].kind, BlockKind::Quote));
+        let qid = c.doc.blocks[0].id;
+        c.insert_text("[!tip]+");
+        assert!(c.markdown_enter_shortcut());
+        assert_eq!(c.doc.blocks[0].id, qid);
+        assert!(matches!(&c.doc.blocks[0].kind, BlockKind::Callout { emoji, md: Some(m), .. } if emoji == "💡" && m == "tip+"));
+
+        // Invalid markers stay plain text.
+        for bad in ["> [!] ", "> [!a b] ", "> [!x-] "] {
+            let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+            c.insert_text(bad);
+            assert!(!c.markdown_block_shortcut(), "{bad}");
+            assert!(matches!(c.doc.blocks[0].kind, BlockKind::Text));
+        }
+
+        // Inside a Callout, `[!note]` does not trigger again.
+        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+        c.insert_text("> [!warning]");
+        assert!(c.markdown_enter_shortcut());
+        c.insert_text("[!note] ");
+        assert!(!c.markdown_block_shortcut());
     }
 }

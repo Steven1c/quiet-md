@@ -245,6 +245,8 @@ impl Style {
         // a link and the list markers are coloured text on the page: lifted until they read in the
         // dark (`theme::lift`; 4.5:1 for the link, 3:1 for a marker and the checkbox edge)
         let min = match key { "a.color" => Some(4.5), "bullet.color" | "number.color" | "task.border" => Some(3.), _ => None };
+        if key == "a.color" { return Some(crate::theme::Theme::link()); }
+        if key == "a.hover" { return Some(crate::theme::Theme::link_hover()); }
         // the check mark sits on the checkbox's vivid fill, which keeps its lightness in the dark: it
         // stays the colour the theme gives (white), not mirrored to near-black (the folder page cards draw it white)
         if key == "task.check" {
@@ -364,6 +366,8 @@ pub fn with_style<R>(st: &'static Style, f: impl FnOnce() -> R) -> R {
 #[cfg(test)]
 pub fn test_base() -> Option<bool> { TEST_STYLE.with(|t| t.get()).map(|st| st.feishu) }
 pub fn color(i: usize) -> Option<Hsla> {
+    if TOKENS[i] == "link" { return Some(crate::theme::Theme::link()); }
+    if TOKENS[i] == "link_hover" { return Some(crate::theme::Theme::link_hover()); }
     let c = active().tokens.get(i).copied().flatten().map(crate::theme::adapt)?;
     // a link is coloured text on the page: lifted until it reads in the dark, like `a.color`
     Some(if TOKENS[i].starts_with("link") { crate::theme::lift(c, 4.5) } else { c })

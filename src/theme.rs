@@ -407,11 +407,10 @@ impl Theme {
     pub fn text_disabled() -> Hsla { ca(craft::N900, if dark() { 0.4 } else { 0.3 }) }
     /// Toolbar glyphs.
     pub fn text_code() -> Hsla { c(craft::N800) }
-    /// The link colour: the content accent (#0087FF) blended half-way to the
-    /// text colour, #0F5492 measured.
-    pub fn link() -> Hsla { lift(mix(0x0087ff, craft::N900, 0.5), 4.5) }
-    /// A hovered link or document chip: a step closer to the text colour.
-    pub fn link_hover() -> Hsla { lift(mix(0x0087ff, craft::N900, 0.65), 4.5) }
+    /// The link colour: coral/terracotta (#e07a64) across light and dark modes.
+    pub fn link() -> Hsla { gpui::rgb(0xe07a64).into() }
+    /// A hovered link or document chip: lighter in dark mode, deeper in light mode.
+    pub fn link_hover() -> Hsla { gpui::rgb(if dark() { 0xe7927f } else { 0xc46450 }).into() }
     pub fn primary() -> Hsla { c(craft::B500) }
     pub fn primary_500() -> Hsla { c(craft::B500) }
     pub fn primary_fill_1() -> Hsla { c(craft::B50) }
@@ -448,8 +447,10 @@ impl Theme {
     pub fn shadow() -> Hsla { ca(craft::N1000, 0.08) }
     /// Ring of a code block / callout whose handle menu is open.
     pub fn code_hover_ring() -> Hsla { ca(craft::B500, 0.35) }
-    /// The focus decoration: a rounded bar in the text colour.
-    pub fn quote_bar() -> Hsla { ca(craft::N900, 0.82) }
+    /// Quote card: 4px coral bar, soft warm tint background, muted text in dark mode.
+    pub fn quote_bar() -> Hsla { gpui::rgb(0xe07a64).into() }
+    pub fn quote_bg() -> Hsla { gpui::rgb(if dark() { 0x372825 } else { 0xfcf1ef }).into() }
+    pub fn quote_text() -> Hsla { if dark() { gpui::rgb(0xb3b3b3).into() } else { c(craft::N900) } }
     /// The caret is the accent, 2pt wide.
     pub fn caret() -> Hsla { c(craft::B500) }
     pub fn pinned() -> Hsla { c(craft::B500) }

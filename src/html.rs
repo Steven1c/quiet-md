@@ -47,7 +47,8 @@ h1.title { font-size: $title.size:21px$; line-height: $title.line:27px$; font-we
 .lb { flex: 1; min-width: 0; }
 .lb > .li:first-child, .lb > .b:first-child { margin-top: 0; }
 .kids { padding-inline-start: $list.indent:25px$; }
-.quote { border-inline-start: $quote.bar:4px$ solid $quote.bar-color|page.color:rgba(31,34,37,0.82)$; padding-inline-start: $quote.indent:12px$; margin: $p.gap:13px$ 0; }
+.quote { border-inline-start: 4px solid #e07a64; background: #fcf1ef; border-start-end-radius: 6px; border-end-end-radius: 6px; padding-block: 14px; padding-inline-start: 20px; padding-inline-end: 16px; margin: 16px 0; }
+.quote > :first-child { margin-top: 0; } .quote > :last-child { margin-bottom: 0; }
 .callout { display: flex; border: $callout.border:1px$ solid; border-radius: $callout.radius:4px$; padding: $callout.pad-y:12px$ $callout.pad-x:14px$; margin: 16px 0; }
 .callout .em { flex: none; width: 22px; margin-inline-end: 10px; font-size: 18px; }
 .callout .cb { flex: 1; min-width: 0; }
@@ -81,13 +82,16 @@ th { background: $th.bg|transparent:#f8f8f8$; }
 .countdown .sep { width: 16px; height: 54px; line-height: 46px; font-size: 28px; text-align: center; }
 .raw { margin: $p.gap:13px$ 0; padding: 8px 12px; background: #f7f7f7; border-radius: 5px; color: #737477; font-size: 13px; }
 code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.875em; background: $code.bg|transparent:#f8f8f8$; border: 1px solid $code.border|transparent:#e2e3e3$; border-radius: $code.radius:3px$; padding: 0 $code.pad:3.5px$; }
-a { color: $a.color|inherit:#0f5492$; text-decoration: $a.underline:underline$; text-underline-offset: 2px; }
+a { color: $a.color|inherit:#e07a64$; text-decoration: $a.underline:underline$; text-underline-offset: 2px; }
 .mathb { margin: $p.gap:13px$ 0; text-align: center; }
 .bgb { border-radius: 3px; margin: 0 -7px; padding: 9px 7px; }
 "#;
 
-/// The document as a standalone page, always in the light colours (it is printed or opened elsewhere).
+/// The document as a standalone page, always in the light colours (for printing and sharing).
 pub fn to_html(doc: &Document, opts: &Options) -> String { crate::theme::light(|| page(doc, opts)) }
+
+/// The document as a standalone page in the current light/dark look (used for PDF export).
+pub fn to_html_themed(doc: &Document, opts: &Options) -> String { page(doc, opts) }
 
 fn html_lang(lang: crate::settings::Lang) -> &'static str {
     match lang { crate::settings::Lang::Zh => "zh-CN", l => l.code() }
@@ -126,7 +130,7 @@ fn page(doc: &Document, opts: &Options) -> String {
 /// The stylesheet for theme `st` at the reader's 文档字体 and 正文字号: `CSS` with each
 /// value the theme changes from craft's filled in, then what `CSS` doesn't set.
 fn sheet(st: &Style) -> String {
-    let base = Style::plain(false);
+    let base = crate::theme::light(|| Style::plain(false));
     let v = Values { st, base: &base };
     let mut out = String::with_capacity(CSS.len() + 512);
     let mut rest = CSS;
@@ -188,7 +192,14 @@ impl Values<'_> {
         let len = |k: &str| themes::doc_len_in(st, st.num(k));
         let body = themes::doc_font_in(st, "page.font");
         if rgba8(st.color("page.bg")) != rgba8(base.color("page.bg")) && let Some(c) = st.color("page.bg") {
-            let _ = write!(out, "body{{background:{}}}", css(c));
+            let bg = css(c);
+            let _ = write!(out, "body{{background:{bg}}}");
+            if crate::theme::dark() {
+                let _ = write!(out, "@page{{background:{bg}}}");
+            }
+        }
+        if crate::theme::dark() {
+            out.push_str("h1.title{border-bottom-color:rgba(255,255,255,0.08)}.subpages,.countdown{border-color:rgba(255,255,255,0.1)}.raw{background:rgba(255,255,255,0.06);color:#b3b3b3}");
         }
         let mut rule = |sel: &str, decls: Vec<(&str, Option<String>)>| {
             let decls: Vec<_> = decls.into_iter().filter_map(|(p, v)| v.map(|v| format!("{p}:{v}"))).collect();
@@ -215,12 +226,16 @@ impl Values<'_> {
         let code_font = themes::fallback_font().map(|_| font_stack(st.font("pre.font"), true));
         rule("code", vec![("color", color("code.color")), ("font-family", code_font)]);
         rule("a", vec![("text-decoration-color", color("a.underline-color"))]);
-        rule(".quote", vec![("color", color("quote.color")), ("font-style", st.flag("quote.italic").then(|| "italic".into()))]);
+        let q_bg = crate::theme::dark().then(|| "#372825".into());
+        let q_color = color("quote.color").or_else(|| crate::theme::dark().then(|| "#b3b3b3".into()));
+        rule(".quote", vec![("background", q_bg), ("color", q_color), ("font-style", st.flag("quote.italic").then(|| "italic".into()))]);
         let hr = |s: &Style| (s.line("hr.style"), s.num("hr.width"), rgba8(s.color("hr.color")));
         if hr(st) != hr(base) {
             let style = match st.line("hr.style") { LineStyle::Dotted => "dotted", LineStyle::Solid => "solid", LineStyle::Dashed => "dashed" };
             let c = st.color("hr.color").or(st.color("page.color")).map(css).unwrap_or_default();
             let _ = write!(out, "hr{{height:0;background:none;border-top:{}px {style} {c}}}", css_num(st.num("hr.width")));
+        } else if crate::theme::dark() {
+            out.push_str("hr{background:radial-gradient(circle,rgba(255,255,255,0.28) 0.75px,transparent 1px) 0 0 / 5px 2px repeat-x}");
         }
     }
 }
@@ -833,6 +848,27 @@ mod tests {
         assert!(h.contains("<div class=\"callout\" dir=\"rtl\""));
         assert!(h.contains("<div class=\"li\" dir=\"rtl\">"));
         assert!(h.contains("<pre dir=\"ltr\">"));
+    }
+
+    #[test]
+    fn to_html_themed_follows_dark_mode_while_to_html_stays_light() {
+        let mut quote = Block::new(BlockKind::Quote, RichText::default());
+        quote.children.push(Block::new(BlockKind::Text, RichText::plain("q")));
+        let mut link = RichText::default();
+        link.push("site", Marks { link: Some("https://example.com".into()), ..Default::default() });
+        let doc = Document { title: RichText::plain("T"), blocks: vec![quote, Block::new(BlockKind::Text, link)], ..Default::default() };
+        let opts = Options { sub_pages: &[], style: crate::themes::active() };
+        let light = to_html(&doc, &opts);
+        assert!(!light.contains("body{background:"));
+        assert!(!light.contains("@page{background:"));
+        assert!(light.contains("a { color: #e07a64;"), "{light}");
+        let dark = crate::theme::with_dark(true, || to_html_themed(&doc, &opts));
+        assert!(dark.contains("body{background:"), "{dark}");
+        assert!(dark.contains("@page{background:"), "{dark}");
+        assert!(dark.contains(".quote{background:#372825"), "{dark}");
+        assert!(dark.contains("a { color: #e07a64;"), "{dark}");
+        let still_light = crate::theme::with_dark(true, || to_html(&doc, &opts));
+        assert!(!still_light.contains("body{background:"));
     }
 }
 
