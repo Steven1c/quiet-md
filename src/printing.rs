@@ -695,10 +695,13 @@ pub(crate) mod webview2 {
             let _ = p.SetOrientation(COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT);
             let _ = p.SetPageWidth(PAPER.0);
             let _ = p.SetPageHeight(PAPER.1);
-            let _ = p.SetMarginLeft(MARGIN_X);
-            let _ = p.SetMarginRight(MARGIN_X);
-            let _ = p.SetMarginTop(MARGIN_Y);
-            let _ = p.SetMarginBottom(MARGIN_Y);
+            // Dark PDFs manage margins via `@page` so WebView2 does not leave white hardware margins.
+            let dark_pdf = matches!(&job, Job::Pdf(_)) && std::fs::read_to_string(page).is_ok_and(|h| h.contains("@page{margin:40pt 48pt;background:"));
+            let (mx, my) = if dark_pdf { (0., 0.) } else { (MARGIN_X, MARGIN_Y) };
+            let _ = p.SetMarginLeft(mx);
+            let _ = p.SetMarginRight(mx);
+            let _ = p.SetMarginTop(my);
+            let _ = p.SetMarginBottom(my);
             let _ = p.SetScaleFactor(1.);
             let _ = p.SetShouldPrintBackgrounds(true);
             let _ = p.SetShouldPrintHeaderAndFooter(false);

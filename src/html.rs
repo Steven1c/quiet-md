@@ -130,7 +130,7 @@ fn page(doc: &Document, opts: &Options) -> String {
 /// The stylesheet for theme `st` at the reader's 文档字体 and 正文字号: `CSS` with each
 /// value the theme changes from craft's filled in, then what `CSS` doesn't set.
 fn sheet(st: &Style) -> String {
-    let base = crate::theme::light(|| Style::plain(false));
+    let base = Style::plain(false);
     let v = Values { st, base: &base };
     let mut out = String::with_capacity(CSS.len() + 512);
     let mut rest = CSS;
@@ -157,7 +157,8 @@ impl Values<'_> {
         match kind {
             Kind::Color => {
                 let c = st.color(key);
-                if rgba8(c) == rgba8(base.color(key)) { return None }
+                // `Style::color` reads the active dark/light flag lazily, so evaluate `base` in light mode.
+                if rgba8(c) == rgba8(crate::theme::light(|| base.color(key))) { return None }
                 Some(match c { Some(c) => css(c), None => match fallback.contains('.') { true => st.color(fallback).map_or_else(|| "inherit".into(), css), false => fallback.into() } })
             }
             Kind::Font => {
@@ -191,11 +192,13 @@ impl Values<'_> {
         let (st, base) = (self.st, self.base);
         let len = |k: &str| themes::doc_len_in(st, st.num(k));
         let body = themes::doc_font_in(st, "page.font");
-        if rgba8(st.color("page.bg")) != rgba8(base.color("page.bg")) && let Some(c) = st.color("page.bg") {
+        let base_bg = crate::theme::light(|| base.color("page.bg"));
+        if rgba8(st.color("page.bg")) != rgba8(base_bg) && let Some(c) = st.color("page.bg") {
             let bg = css(c);
-            let _ = write!(out, "body{{background:{bg}}}");
             if crate::theme::dark() {
-                let _ = write!(out, "@page{{background:{bg}}}");
+                let _ = write!(out, "html,body{{background:{bg}}}@page{{margin:40pt 48pt;background:{bg}}}");
+            } else {
+                let _ = write!(out, "body{{background:{bg}}}");
             }
         }
         if crate::theme::dark() {
@@ -206,7 +209,7 @@ impl Values<'_> {
             if !decls.is_empty() { let _ = write!(out, "{sel}{{{}}}", decls.join(";")); }
         };
         let font = |k: &str| { let f = themes::doc_font_in(st, k); (f != body).then(|| font_stack(f, false)) };
-        let color = |k: &str| st.color(k).filter(|c| rgba8(Some(*c)) != rgba8(base.color(k))).map(css);
+        let color = |k: &str| st.color(k).filter(|c| rgba8(Some(*c)) != rgba8(crate::theme::light(|| base.color(k)))).map(css);
         rule("h1.title", vec![("font-family", font("title.font")), ("color", color("title.color"))]);
         for l in 1..=9 {
             let h = |p: &str| format!("h{l}.{p}");
@@ -230,7 +233,7 @@ impl Values<'_> {
         let q_color = color("quote.color").or_else(|| crate::theme::dark().then(|| "#b3b3b3".into()));
         rule(".quote", vec![("background", q_bg), ("color", q_color), ("font-style", st.flag("quote.italic").then(|| "italic".into()))]);
         let hr = |s: &Style| (s.line("hr.style"), s.num("hr.width"), rgba8(s.color("hr.color")));
-        if hr(st) != hr(base) {
+        if hr(st) != crate::theme::light(|| hr(base)) {
             let style = match st.line("hr.style") { LineStyle::Dotted => "dotted", LineStyle::Solid => "solid", LineStyle::Dashed => "dashed" };
             let c = st.color("hr.color").or(st.color("page.color")).map(css).unwrap_or_default();
             let _ = write!(out, "hr{{height:0;background:none;border-top:{}px {style} {c}}}", css_num(st.num("hr.width")));
@@ -859,16 +862,17 @@ mod tests {
         let doc = Document { title: RichText::plain("T"), blocks: vec![quote, Block::new(BlockKind::Text, link)], ..Default::default() };
         let opts = Options { sub_pages: &[], style: crate::themes::active() };
         let light = to_html(&doc, &opts);
-        assert!(!light.contains("body{background:"));
-        assert!(!light.contains("@page{background:"));
+        assert!(!light.contains("html,body{background:") && !light.contains("body{background:"));
+        assert!(!light.contains("@page{"));
         assert!(light.contains("a { color: #e07a64;"), "{light}");
         let dark = crate::theme::with_dark(true, || to_html_themed(&doc, &opts));
-        assert!(dark.contains("body{background:"), "{dark}");
-        assert!(dark.contains("@page{background:"), "{dark}");
+        assert!(dark.contains("html,body{background:"), "{dark}");
+        assert!(dark.contains("@page{margin:40pt 48pt;background:"), "{dark}");
         assert!(dark.contains(".quote{background:#372825"), "{dark}");
         assert!(dark.contains("a { color: #e07a64;"), "{dark}");
         let still_light = crate::theme::with_dark(true, || to_html(&doc, &opts));
-        assert!(!still_light.contains("body{background:"));
+        assert!(!still_light.contains("html,body{background:"));
+        assert!(!still_light.contains("@page{"));
     }
 }
 

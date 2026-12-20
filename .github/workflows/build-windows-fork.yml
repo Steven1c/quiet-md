@@ -48,6 +48,9 @@ jobs:
           & cargo test --locked -p fdl_core
           if ($LASTEXITCODE -ne 0) { throw 'fdl_core tests failed' }
 
+          & cargo test --locked --bin quiet_md html::tests
+          if ($LASTEXITCODE -ne 0) { throw 'html tests failed' }
+
           & scripts/package-windows.ps1 -Iscc "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
 
