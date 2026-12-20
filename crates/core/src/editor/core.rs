@@ -6686,9 +6686,13 @@ mod tests {
 
     #[test]
     fn callout_live_markdown_shortcuts() {
+        let core = || {
+            let mut c = Core::new(Document { title: RichText::plain("T"), blocks: vec![Block::text("")], ..Default::default() });
+            c.markdown = true;
+            c
+        };
         // Direct `> [!note]` + Space on a text block wraps into a Callout with md-type.
-        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
-        c.markdown = true;
+        let mut c = core();
         c.insert_text("> [!note] ");
         assert!(c.markdown_block_shortcut());
         assert!(matches!(&c.doc.blocks[0].kind, BlockKind::Callout { emoji, md: Some(m), .. } if emoji == "ℹ️" && m == "note"));
@@ -6699,8 +6703,7 @@ mod tests {
         assert_eq!(c.doc.blocks[0].text.text, "> [!note] ");
 
         // `> ` turns into Quote first, then `[!tip]+` + Enter upgrades the 1-child Quote in place.
-        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
-        c.markdown = true;
+        let mut c = core();
         c.insert_text("> ");
         assert!(c.markdown_block_shortcut());
         assert!(matches!(&c.doc.blocks[0].kind, BlockKind::Quote));
@@ -6712,14 +6715,14 @@ mod tests {
 
         // Invalid markers stay plain text.
         for bad in ["> [!] ", "> [!a b] ", "> [!x-] "] {
-            let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+            let mut c = core();
             c.insert_text(bad);
             assert!(!c.markdown_block_shortcut(), "{bad}");
             assert!(matches!(c.doc.blocks[0].kind, BlockKind::Text));
         }
 
         // Inside a Callout, `[!note]` does not trigger again.
-        let mut c = Core::new(Document { blocks: vec![Block::text("")], ..Default::default() });
+        let mut c = core();
         c.insert_text("> [!warning]");
         assert!(c.markdown_enter_shortcut());
         c.insert_text("[!note] ");
