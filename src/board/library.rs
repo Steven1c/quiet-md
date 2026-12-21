@@ -569,6 +569,7 @@ pub(crate) fn panel(me: &BoardView, window: &mut Window, cx: &mut Context<BoardV
     }
     // the field (when there is something to search) and the … menu
     let fh = p.field.read(cx).focus_handle(cx);
+    p.field.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     let field = (!empty).then(|| design::Field::new("board-library-field").focused(fh.is_focused(window)).flex_1().relative().children(crate::devtools::anchor_probe("board-library-field"))
         .child(design::icon("search", 16., design::color::muted_foreground())).child(div().flex_1().min_w_0().child(p.field.clone())));
     let tools = div().flex().items_center().gap(px(8.)).children(field).when(empty, |d| d.justify_end()).child(dropdown(me, cx));

@@ -64,6 +64,7 @@ pub fn run(me: &mut BoardView, a: BoardAction, window: &mut Window, cx: &mut Con
             if let Err(e) = super::prefs::set_dark(Some(next)) {
                 cx.emit(super::BoardEvent::Toast(crate::design::ToastTone::Error, format!("{}: {e}", crate::settings::tr("设置保存失败", "Saving settings failed"))));
             }
+            if let Some(t) = &mut me.text { t.restyle = true; }
             cx.notify();
             return;
         }

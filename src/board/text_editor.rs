@@ -46,7 +46,7 @@ fn style_field(f: &mut TextField, l: &EditorLayout, m: &Rc<GpuiMeasure>) {
     let z = l.placement.zoom as f32;
     f.size = l.font.size as f32 * z;
     f.line_height = (l.font.size * l.line_height) as f32 * z;
-    f.color = super::render::color(super::color::color_or_black(&l.color), l.opacity);
+    f.color = super::prefs::with_dark(|| super::render::color(super::color::color_or_black(&l.color), l.opacity));
     f.align = match l.text_align { TextAlign::Center => crate::model::Align::Center, TextAlign::Right => crate::model::Align::Right, TextAlign::Left => crate::model::Align::Left };
     f.wrap = l.wraps;
     // baselines and rows where the board draws them (`display::text_run`)

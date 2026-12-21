@@ -214,6 +214,7 @@ pub(crate) fn panel(me: &BoardView, window: &mut Window, cx: &mut Context<BoardV
     let q = s.query(cx);
     let qlen = q.chars().count();
     let focused = s.field.read(cx).focus_handle(cx).is_focused(window);
+    s.field.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     let muted = design::color::muted_foreground();
     let head = super::library::tabs(super::library::Tab::Search, cx);
     let field = design::Field::new("board-search-field").focused(focused).relative().children(crate::devtools::anchor_probe("board-search-field"))

@@ -116,6 +116,7 @@ pub(crate) fn render(me: &mut BoardView, window: &mut Window, cx: &mut Context<B
     let g = design::geo();
     let h = px((f32::from(window.viewport_size().height) - 320.).clamp(200., 480.));
     let fh = d.field.read(cx).focus_handle(cx);
+    d.field.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     design::focus::autofocus(&fh);
     let focus = fh.clone();
     let input = Textarea::new("board-mermaid-input").focused(fh.is_focused(window)).relative().h(h).p_0()

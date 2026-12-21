@@ -230,6 +230,7 @@ pub(crate) fn render(me: &mut BoardView, window: &mut Window, cx: &mut Context<B
             None => div().text_color(muted).child(tr("正在生成预览…", "Rendering preview…")).into_any_element(),
         });
     let focused = d.name.read(cx).focus_handle(cx).is_focused(window);
+    d.name.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     let name = design::Field::new("board-export-name").focused(focused).relative().children(crate::devtools::anchor_probe("board-export-name")).child(div().flex_1().min_w_0().child(d.name.clone()));
     let row = |id: &'static str, label: &'static str, tip: Option<&'static str>, on: bool, f: fn(&mut BoardView, &mut Context<BoardView>)| {
         let control = div().id(id).flex_none().cursor_pointer().relative().children(crate::devtools::anchor_probe(id)).child(Switch::new(id, on)).on_click(cx.listener(move |me, _, _, cx| f(me, cx)));

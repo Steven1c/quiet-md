@@ -402,6 +402,7 @@ pub(crate) fn popup(me: &BoardView, window: &mut Window, cx: &mut Context<BoardV
     match (&mode, &me.links.field) {
         (LinkPopup::Editor, Some((_, field, _))) => {
             let focused = field.read(cx).focus_handle(cx).is_focused(window);
+            field.update(cx, |t, _| { t.color = fg; t.placeholder_color = design::color::placeholder(); });
             bar = bar.child(design::Field::new("board-link-field").sized(design::FieldSize::Sm).focused(focused).flex_1().min_w_0().child(div().flex_1().min_w_0().child(field.clone())));
         }
         _ => match e.link.clone().filter(|l| !l.is_empty()) {
@@ -522,6 +523,7 @@ pub(crate) fn dialog(me: &BoardView, window: &mut Window, cx: &mut Context<Board
     let d = me.links.dialog.as_ref()?;
     let g = design::geo();
     let focused = d.field.read(cx).focus_handle(cx).is_focused(window);
+    d.field.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     let next = d.field.read(cx).text.trim().to_string();
     let field = design::Field::new("board-element-link-field").focused(focused).flex_1().min_w_0().child(div().flex_1().min_w_0().child(d.field.clone()));
     let mut row = div().flex().items_center().gap(px(8.)).child(field);

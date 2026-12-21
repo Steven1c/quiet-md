@@ -325,6 +325,7 @@ pub(crate) fn render(me: &mut BoardView, window: &mut Window, cx: &mut Context<B
     let p = me.palette.as_ref()?;
     let g = design::geo();
     let fh = p.field.read(cx).focus_handle(cx);
+    p.field.update(cx, |t, _| { t.color = design::color::foreground(); t.placeholder_color = design::color::placeholder(); });
     design::focus::autofocus(&fh);
     let field = Field::new("board-palette-field").focused(fh.is_focused(window)).relative().children(crate::devtools::anchor_probe("board-palette-field"))
         .child(design::icon("search", 16., design::color::muted_foreground())).child(div().flex_1().min_w_0().child(p.field.clone()));
