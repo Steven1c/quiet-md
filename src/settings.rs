@@ -466,20 +466,13 @@ pub(crate) fn show_lang(lang: Lang) {
     apply(p);
 }
 
-/// The preferences: this computer's (应用级), the document theme, font and
-/// 正文字号 the top-level folder in front's own (W21: they go with its folder).
+/// The preferences: global to this computer (`preferences.json`).
+/// Per-folder `FolderLook` overrides are disabled in this fork so new and
+/// imported folders keep the user's theme, font, and text size.
 pub fn load() {
     *STAMP.lock().unwrap() = stamp();
     let mut p = fdl_core::vfs::read(path()).ok().and_then(|b| serde_json::from_slice::<Preferences>(&b).ok()).unwrap_or_default();
     if settle_usage_stats(&mut p) { keep_usage_stats(p.usage_stats.unwrap_or(true)); }
-    if let Some(root) = look_dir() {
-        let look = crate::store::Store::look_at(&root);
-        let d = Preferences::default();
-        p.theme = look.theme.unwrap_or(d.theme);
-        p.feishu = look.feishu.unwrap_or(d.feishu);
-        p.doc_family = look.doc_family.unwrap_or(d.doc_family);
-        p.doc_size = look.doc_size.unwrap_or(d.doc_size);
-    }
     // Tests read the interface in English, whatever the machine's language or
     // the preferences a `QUIET_MD_HOME` holds; one that needs another language says so.
     #[cfg(test)]
@@ -503,25 +496,13 @@ fn keep_usage_stats(on: bool) {
     if let Ok(b) = serde_json::to_vec_pretty(&v) { let _ = fdl_core::vfs::write(path(), b); }
 }
 
-/// The top-level folder whose look is in use: the one in front, when a top-level folder is open.
-fn look_dir() -> Option<std::path::PathBuf> {
-    let root = crate::store::Store::active_dir();
-    (has_folders() && root.join(crate::store::INTERNAL).exists()).then_some(root)
-}
-
-/// Whether any top-level folder is open (none before first launch picks one).
-fn has_folders() -> bool { HAS_FOLDERS.load(Ordering::Relaxed) }
-static HAS_FOLDERS: AtomicBool = AtomicBool::new(false);
-pub(crate) fn set_has_folders(on: bool) { HAS_FOLDERS.store(on, Ordering::Relaxed); }
-
-/// Another top-level folder came to the front: its own look (theme, document font,
-/// themes folder) takes over in every window. Changing look between top-level folders is
-/// meant (W21).
+/// Another top-level folder came to the front: refresh its themes folder and
+/// history limit in every window. Theme, font, and text size stay global.
 pub(crate) fn top_switched(cx: &mut App) {
     let before = prefs();
     load();
     let now = prefs();
-    if (now.theme_id(), &now.doc_family) == (before.theme_id(), &before.doc_family) && themes::dir() == *THEMES_DIR.lock().unwrap() { return }
+    if (now.theme_id(), &now.doc_family, &now.doc_size) == (before.theme_id(), &before.doc_family, &before.doc_size) && themes::dir() == *THEMES_DIR.lock().unwrap() { return }
     *THEMES_DIR.lock().unwrap() = themes::dir();
     crate::disk_watch::look_again();
     themes::load(&now.theme_id(), themes::all_loaded(), || cx.text_system().all_font_names());
@@ -715,11 +696,6 @@ pub(crate) fn save(p: &Preferences) -> anyhow::Result<()> {
     f.sync_all()?;
     fdl_core::vfs::rename(tmp, path())?;
     *STAMP.lock().unwrap() = stamp();
-    // The document theme, font and 正文字号 are the top-level folder in front's (W21).
-    if let Some(root) = look_dir() {
-        let look = crate::store::FolderLook { theme: Some(p.theme.clone()), feishu: Some(p.feishu), doc_family: Some(p.doc_family.clone()), doc_size: Some(p.doc_size.clone()) };
-        if crate::store::Store::look_at(&root) != look { crate::store::Store::save_look_at(&root, &look)?; }
-    }
     apply(p.clone());
     Ok(())
 }
